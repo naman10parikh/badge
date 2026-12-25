@@ -207,23 +207,42 @@ export async function mcpCheck(url: string): Promise<HandlerResult> {
 
   const wwwAuth = probe.headers.get("www-authenticate");
 
-  // Step 2 — PRM: .well-known/oauth-protected-resource (RFC 9728; SEP-985 allows it without the 401 header).
-  const prmRes = await tryFetch(`${base}/.well-known/oauth-protected-resource`, undefined, allowLoopback);
-  let prmOk = prmRes !== null && prmRes.ok;
+  // Step 2 — PRM (RFC 9728): the address in the 401 header when it names one; without it (SEP-985)
+  // .well-known/oauth-protected-resource with the MCP path after it, then at the root.
+  const pointer = /\bresource_metadata\s*=\s*(?:"([^"]*)"|([^\s,]+))/i.exec(wwwAuth ?? "");
+  const named = pointer?.[1] || pointer?.[2] || null;
+  const prmRoot = `${base}/.well-known/oauth-protected-resource`;
+  let prmTargets = [...new Set([`${prmRoot}${u.pathname.replace(/\/$/, "")}${u.search}`, prmRoot])];
+  if (named !== null) {
+    let target: URL | null = null;
+    try {
+      target = canonical(named);
+    } catch {
+      // not an absolute HTTPS address: never fetched, a gap below.
+    }
+    if (target) await assertNotInternal(target, allowLoopback); // the address came from the remote server (KP-A4)
+    prmTargets = target ? [target.href] : [];
+  }
+  let prmOk = false;
   let asUrl: string | null = null;
-  if (prmOk && prmRes) {
+  for (const target of prmTargets) {
+    const prmRes = await tryFetch(target, undefined, allowLoopback);
+    if (prmRes === null || !prmRes.ok) continue;
     try {
       const prm = (await prmRes.json()) as { authorization_servers?: unknown };
       const first: unknown = Array.isArray(prm.authorization_servers) ? prm.authorization_servers[0] : null;
       asUrl = typeof first === "string" && first !== "" ? first : null;
+      prmOk = true;
+      break;
     } catch {
-      prmOk = false; // a 200 that is not JSON (an app's index.html, say) is not a PRM: a gap below.
+      // a 200 that is not JSON (an app's index.html, say) is not a PRM: try the next address, else a gap below.
     }
   }
 
-  // Step 3 — ASM: .well-known/oauth-authorization-server (RFC 8414).
-  const asmTarget = asUrl ? `${asUrl.replace(/\/$/, "")}/.well-known/oauth-authorization-server` : `${base}/.well-known/oauth-authorization-server`;
-  if (asUrl) await assertNotInternal(canonical(asmTarget), allowLoopback); // the address came from the remote document (KP-A4)
+  // Step 3 — ASM: .well-known/oauth-authorization-server, between the issuer's host and its path (RFC 8414 §3.1).
+  const issuer = asUrl ? canonical(asUrl) : null;
+  if (issuer) await assertNotInternal(issuer, allowLoopback); // the address came from the remote document (KP-A4)
+  const asmTarget = `${issuer ? issuer.origin : base}/.well-known/oauth-authorization-server${issuer ? issuer.pathname.replace(/\/$/, "") : ""}`;
   const asmRes = await tryFetch(asmTarget, undefined, allowLoopback);
   const asmOk = asmRes !== null && asmRes.ok;
   let registration: McpCheckResult["registration"] = "unknown";
@@ -259,9 +278,9 @@ export async function mcpCheck(url: string): Promise<HandlerResult> {
     gaps.push("authorization-server metadata (.well-known/oauth-authorization-server) not reachable — cannot verify registration / PKCE / signing alg (KP-E5).");
   }
 
-  if (!prmOk) gaps.push("protected-resource metadata (.well-known/oauth-protected-resource) not reachable or not valid JSON — discovery should start here (EM 9.1 / SEP-985).");
+  if (!prmOk) gaps.push(`protected-resource metadata (${named ?? ".well-known/oauth-protected-resource"}) not reachable at a valid HTTPS address, or not valid JSON — discovery should start here (EM 9.1 / SEP-985).`);
   else if (asUrl === null) gaps.push("protected-resource metadata names no authorization server in authorization_servers; an MCP client cannot find where to sign in (EM 9.1).");
-  if (probe.status !== 401 && !wwwAuth) gaps.push(`unauthenticated probe returned ${probe.status} without a WWW-Authenticate: Bearer header — expected 401 → resource_metadata pointer (EM 5.1).`);
+  if (probe.status !== 401) gaps.push(`unauthenticated probe returned ${probe.status} ${wwwAuth ? "with" : "without"} a WWW-Authenticate: Bearer header — expected 401 → resource_metadata pointer (EM 5.1).`);
 
   const result: McpCheckResult = {
     url: u.href,

@@ -100,8 +100,8 @@ is two revisions behind — KP-E1/E2).
 - **Don't expect a hosted endpoint.** For C1 badge's MCP server is **stdio-local** and the CLI is a local bin
   (`node bin/badge …`); discovery against external MCP servers is plain HTTP `fetch` (no browser needed).
 - **Don't read exit code 0 from `badge audit` as safe.** It exits 0 even with findings, so check `clean`. A folder audit skips `node_modules`, names that start with `.git`, and anything more than three subfolders down, and it does not say so. Audit deep folders by name.
-- **Don't treat a missing-document gap from `mcp-check` as final.** It tries one fixed address for each document and does not follow the address in a `WWW-Authenticate` header, so a document published elsewhere is reported as not reachable.
-- **Don't run `badge init --provider clerk` over uncommitted work.** It replaces `middleware.ts`, `app/layout.tsx`, `app/page.tsx`, the sign-in and dashboard pages and `.env.local` without asking, and it edits `package.json` to pin `@clerk/nextjs`. Without `--target` it writes to the current folder.
+- **Don't treat a missing-document gap from `mcp-check` as final.** For the protected-resource document it uses the address in the `WWW-Authenticate` header, or the two standard addresses when the header names none. For the authorization-server document it tries one fixed address and does not read OpenID Connect discovery, so a document published elsewhere is still reported as not reachable.
+- **Don't run `badge init --provider clerk` over uncommitted work.** It replaces `middleware.ts`, `app/layout.tsx`, `app/page.tsx` and the sign-in and dashboard pages without asking, and keeps each different old file next to the new one as `<file>.badge-bak`. It adds its settings to `.env.local` and keeps your other values. It also edits `package.json` to pin `@clerk/nextjs`. Without `--target` it writes to the current folder.
 - **Don't ask badge to roll its own OAuth/OIDC/SAML provider** (OP O8). It scaffolds/audits a real AS; it never
   hand-rolls federation.
 

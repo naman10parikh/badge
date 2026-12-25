@@ -48,7 +48,7 @@ The main flow adds sign-in to an app: `badge init --provider clerk --target ./my
 2. `dispatch` in [src/cli/dispatch.ts](../src/cli/dispatch.ts) starts a timer and runs `initProvider` from [src/cli/init.ts](../src/cli/init.ts).
 3. `initProvider` checks the provider name. An unknown name raises a `BadgeError`, which exits non-zero with a clear message.
 4. Only `clerk` writes files today. The `betterauth`, `workos` and `stytch` targets return notes and write nothing.
-5. For Clerk, it reads `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` and `CLERK_SECRET_KEY` from the environment. If they are missing, it writes placeholder test keys.
+5. For Clerk, it reads `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` and `CLERK_SECRET_KEY` from the environment. If one is missing or empty, it keeps the key already in `.env.local`, or writes a placeholder if there is none.
 6. It writes six files from [src/cli/templates/clerk.ts](../src/cli/templates/clerk.ts): `middleware.ts`, four files under `app/`, and `.env.local`.
 7. Each file goes to a temporary file first and is then renamed, so a crash never leaves half a file.
 8. The middleware protects `/dashboard` explicitly, because Clerk's middleware protects nothing by default.

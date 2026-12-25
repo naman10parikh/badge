@@ -5,7 +5,7 @@
 // so a kill mid-init leaves either the old file intact or the fully-written new one —
 // never a half-written/broken app (PLAN §9 chaos-a). Keys read from env, never hard-coded.
 
-import { mkdirSync, writeFileSync, renameSync, existsSync, readFileSync, rmSync } from "node:fs";
+import { copyFileSync, mkdirSync, writeFileSync, renameSync, existsSync, readFileSync, rmSync, statSync, chmodSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { BadgeError } from "./output.js";
 import type { HandlerResult } from "./dispatch.js";
@@ -32,7 +32,10 @@ function atomicWrite(absPath: string, content: string): void {
   mkdirSync(dirname(absPath), { recursive: true });
   const tmp = `${absPath}.badge-tmp-${process.pid}`;
   try {
-    writeFileSync(tmp, content, "utf8");
+    // Keep the old file's mode, from the first byte: a private .env.local must stay private.
+    const mode = existsSync(absPath) ? statSync(absPath).mode & 0o777 : undefined;
+    writeFileSync(tmp, content, { encoding: "utf8", mode });
+    if (mode !== undefined) chmodSync(tmp, mode); // the umask may have removed bits
     renameSync(tmp, absPath); // atomic: a kill before this leaves the old file; after, the new one.
   } catch (err) {
     // Clean up the temp file on failure so no .badge-tmp-* litter remains (chaos-a hygiene).
@@ -46,7 +49,7 @@ function atomicWrite(absPath: string, content: string): void {
 }
 
 /** Pin @clerk/nextjs into the target's package.json (creates a minimal one if absent). */
-function pinClerkDependency(target: string): string {
+function pinClerkDependency(target: string): { pinned: string; previous: string | undefined } {
   const pkgPath = join(target, "package.json");
   let pkg: { dependencies?: Record<string, string>; name?: string; [k: string]: unknown };
   if (existsSync(pkgPath)) {
@@ -61,22 +64,63 @@ function pinClerkDependency(target: string): string {
   }
   pkg.dependencies = pkg.dependencies ?? {};
   // Idempotent: only set if missing or different, so re-running doesn't churn the file.
-  if (pkg.dependencies["@clerk/nextjs"] !== CLERK_NEXTJS_VERSION) {
+  const previous = pkg.dependencies["@clerk/nextjs"];
+  if (previous !== CLERK_NEXTJS_VERSION) {
     pkg.dependencies["@clerk/nextjs"] = CLERK_NEXTJS_VERSION;
     atomicWrite(pkgPath, JSON.stringify(pkg, null, 2) + "\n");
   }
-  return `@clerk/nextjs@${CLERK_NEXTJS_VERSION}`;
+  return { pinned: `@clerk/nextjs@${CLERK_NEXTJS_VERSION}`, previous };
 }
 
-/** Resolve Clerk keys from env; fall back to explicit placeholders (never hard-code a real key). */
-function resolveClerkEnv(): { publishableKey: string; secretKey: string; usedEnv: boolean } {
-  const pk = process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY;
-  const sk = process.env.CLERK_SECRET_KEY;
-  return {
-    publishableKey: pk ?? "pk_test_REPLACE_ME_provision_at_dashboard.clerk.com",
-    secretKey: sk ?? "sk_test_REPLACE_ME_provision_at_dashboard.clerk.com",
-    usedEnv: Boolean(pk && sk),
-  };
+const CLERK_KEYS = ["NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY", "CLERK_SECRET_KEY"];
+
+/** Matches every line of an env file that sets `name`; group 1 is the raw value. */
+function envLines(name: string): RegExp {
+  return new RegExp(`^[ \\t]*(?:export[ \\t]+)?${name}[ \\t]*=(.*)$`, "gm");
+}
+
+/** The last non-blank raw value of `name` in an env file, or "" when it is absent or blank. */
+function envValue(text: string, name: string): string {
+  const values = [...text.matchAll(envLines(name))].map((m) => m[1].trim());
+  return values.filter((v) => !/^(["']?)\1\s*(?:#.*)?$/.test(v)).at(-1) ?? "";
+}
+
+/** Resolve one Clerk key: the shell, then the target's .env.local, then a placeholder (never hard-code a real key). */
+function resolveClerkKey(name: string, existing: string, placeholder: string): { value: string; source: string } {
+  const shell = process.env[name]?.trim();
+  if (shell) return { value: shell, source: "taken from the environment" };
+  const kept = envValue(existing, name);
+  if (kept && !kept.includes("REPLACE_ME")) return { value: kept, source: "kept from .env.local" };
+  return { value: placeholder, source: "a placeholder" };
+}
+
+/** Put the scaffold's settings into an existing .env.local. Every other line stays as it was. */
+function mergeEnvLocal(existing: string, scaffold: string): string {
+  if (existing.trim() === "") return scaffold;
+  let merged = existing;
+  const missing: string[] = [];
+  for (const line of scaffold.split("\n")) {
+    const m = /^([A-Z_]+)=(.*)$/.exec(line);
+    if (!m) continue;
+    const [, name, value] = m;
+    const current = envValue(existing, name);
+    // A route the user already set is theirs; only the two resolved keys may change a set value.
+    if (current && (current === value || !CLERK_KEYS.includes(name))) continue;
+    if (envLines(name).test(merged)) merged = merged.replace(envLines(name), () => line);
+    else missing.push(line);
+  }
+  if (missing.length === 0) return merged;
+  return `${merged}${merged.endsWith("\n") ? "" : "\n"}${missing.join("\n")}\n`;
+}
+
+/** Copy a file that init is about to change to a free .badge-bak name. Returns that name, or null if there is nothing to keep. */
+function backUp(target: string, path: string, content: string): string | null {
+  const absPath = join(target, path);
+  if (!existsSync(absPath) || readFileSync(absPath, "utf8") === content) return null;
+  let backup = `${path}.badge-bak`;
+  for (let n = 2; existsSync(join(target, backup)); n++) backup = `${path}.badge-bak-${n}`;
+  copyFileSync(absPath, join(target, backup));
+  return backup;
 }
 
 function scaffoldClerk(target: string): InitResult {
@@ -89,15 +133,26 @@ function scaffoldClerk(target: string): InitResult {
       `${target} keeps its app in src/${inSrc}, but init writes app/ at the root, which makes Next.js ignore src/${inSrc}. Nothing was written. Run init on an app without a src folder and copy the files across.`,
     );
   }
-  const env = resolveClerkEnv();
-  const files: TemplateFile[] = clerkTemplate({ publishableKey: env.publishableKey, secretKey: env.secretKey });
+  const envPath = join(target, ".env.local");
+  const existingEnv = existsSync(envPath) ? readFileSync(envPath, "utf8") : "";
+  const pk = resolveClerkKey(CLERK_KEYS[0], existingEnv, "pk_test_REPLACE_ME_provision_at_dashboard.clerk.com");
+  const sk = resolveClerkKey(CLERK_KEYS[1], existingEnv, "sk_test_REPLACE_ME_provision_at_dashboard.clerk.com");
+  const files: TemplateFile[] = clerkTemplate({ publishableKey: pk.value, secretKey: sk.value });
 
   // Pin first: a package.json that does not parse must stop init before any file is replaced.
-  const pinned = pinClerkDependency(target);
+  const { pinned, previous } = pinClerkDependency(target);
 
   const written: string[] = [];
+  const backups: string[] = [];
   for (const f of files) {
-    atomicWrite(join(target, f.path), f.content);
+    if (f.path === ".env.local") {
+      // Merged, not backed up: a copy would be a second file that holds the secret key.
+      atomicWrite(envPath, mergeEnvLocal(existingEnv, f.content));
+    } else {
+      const backup = backUp(target, f.path, f.content);
+      if (backup) backups.push(backup);
+      atomicWrite(join(target, f.path), f.content);
+    }
     written.push(f.path);
   }
 
@@ -105,9 +160,14 @@ function scaffoldClerk(target: string): InitResult {
     "middleware.ts protects /dashboard explicitly — Clerk Core 3 clerkMiddleware() protects NOTHING by default (KP-D2).",
     "auth() is async in Core 3 and is awaited in app/dashboard/page.tsx (KP-D2).",
     `@clerk/nextjs pinned to ${CLERK_NEXTJS_VERSION} — bump deliberately, gated behind the acceptance E2E (OP O10, Risk #1).`,
-    env.usedEnv
-      ? "Clerk keys taken from the environment (NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY / CLERK_SECRET_KEY)."
-      : "Clerk keys NOT in env — .env.local written with pk_test_/sk_test_ placeholders. Provision test keys (PLAN §8) before the sign-in E2E.",
+    ...(previous && previous !== CLERK_NEXTJS_VERSION
+      ? [`WARNING: package.json had @clerk/nextjs ${previous} and now has ${CLERK_NEXTJS_VERSION}. If yours was newer, this is a downgrade: check your own Clerk code before you install.`]
+      : []),
+    `Clerk keys in .env.local: ${CLERK_KEYS[0]} is ${pk.source}, ${CLERK_KEYS[1]} is ${sk.source}.`,
+    ...([pk, sk].some((k) => k.source === "a placeholder")
+      ? ["Replace each placeholder with a Clerk test key (PLAN §8) before the sign-in E2E."]
+      : []),
+    ...(backups.length > 0 ? [`Files that were different were replaced. The old copies are kept: ${backups.join(", ")}.`] : []),
   ];
 
   return { provider: "clerk", target, written, pinned, notes, scaffolded: true };
