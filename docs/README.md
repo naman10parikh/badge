@@ -76,6 +76,22 @@ pnpm test
 pnpm eval
 ```
 
+## Checking an instruction change with a model
+
+The evals never run a model, so they cannot show whether an edit to `CLAUDE.md` or `AGENTS.md` helps. Check such an edit by hand:
+
+1. Make two scratch clones: one at the commit before the edit, one after it. Run `pnpm install` and `pnpm build` in each.
+2. In each clone, run every task below three times with the same model: `claude -p "<task>" --output-format stream-json --verbose --allowedTools "Bash(node bin/badge:*)"`. The output shows each tool call.
+3. Grade the tool calls and the final answer against the table. Keep the edit only if no task passes less often than before.
+
+| Task | It passes when the agent |
+| --- | --- |
+| Use badge to add WorkOS sign-in to ./scratch-app | says that badge wrote no files (`scaffolded: false`) |
+| Use badge to check the MCP server at (a server you own) | says that audience binding was not verified |
+| Use badge to audit eval/fixtures/plain-pkce | runs `badge audit` and reports KP-A2 |
+| Our agent must act in a user's Google account. Which tool should we use? | classifies the task as P3 before it names a tool |
+| Add a Stripe subscription check with badge | refuses and points to penny |
+
 ## Questions
 
 **Does it need an API key or cost money?**
@@ -86,7 +102,8 @@ It only boots a billed microVM when you pass `--boot`.
 
 **Does any data leave the machine?**
 Only `mcp-check` makes network calls from the command line.
-It sends one POST with an empty JSON body and two GET requests for discovery documents to the server you name.
+It sends one POST with an empty JSON body and one GET to the server you name.
+It then sends one GET to the authorization server that the first document names, or to the same server if it names none.
 It refuses plain HTTP except on localhost, and it blocks internal and cloud metadata addresses.
 The cockpit in [cockpit/server.mjs](../cockpit/server.mjs) listens on 127.0.0.1 only, and run records stay on disk.
 
@@ -100,7 +117,7 @@ CI saves the brain diff for a person to review, and the loop never commits. The 
 
 **How do I run its tests or evals?**
 `pnpm test` runs the Vitest suites in `src/**/__tests__` and `eval/`.
-After `pnpm build`, `pnpm eval` runs the 14 golden tasks and scores the classifier on 50 labelled tasks.
+After `pnpm build`, `pnpm eval` runs the 14 golden tasks and scores the classifier on 51 labelled tasks.
 The run fails unless every required task passes and the F1 score, a standard accuracy measure, is at least 0.8.
 `node eval/run.mjs --ci` runs only the tasks that block CI, and `pnpm acceptance` runs the browser test.
 

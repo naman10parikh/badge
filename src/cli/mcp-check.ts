@@ -192,6 +192,7 @@ export async function mcpCheck(url: string): Promise<HandlerResult> {
 
   // Step 3 — ASM: .well-known/oauth-authorization-server (RFC 8414).
   const asmTarget = asUrl ? `${asUrl.replace(/\/$/, "")}/.well-known/oauth-authorization-server` : `${base}/.well-known/oauth-authorization-server`;
+  if (asUrl) await assertNotInternal(canonical(asmTarget)); // the address came from the remote document (KP-A4)
   const asmRes = await tryFetch(asmTarget);
   const asmOk = asmRes !== null && asmRes.ok;
   let registration: McpCheckResult["registration"] = "unknown";

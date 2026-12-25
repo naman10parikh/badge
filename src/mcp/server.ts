@@ -74,7 +74,7 @@ const TOOLS: ToolDef[] = [
   {
     name: "badge_audit",
     description:
-      "Audit auth/OAuth/MCP config or code statically against the pitfall checklist (PKCE method, RFC-8707 audience bind, account-linking gate, rotation atomicity, redirect exactness, alg=none). Flags {severity, rule, cve?, fix} (KP A-J).",
+      "Audit auth/OAuth/MCP config or code statically against the pitfall checklist (PKCE method, RFC-8707 audience bind, account-linking gate, redirect exactness, token in a URL or log, alg=none). Flags {severity, rule, cve?, fix} (KP A-J).",
     inputSchema: {
       type: "object",
       properties: {
@@ -117,7 +117,7 @@ const TOOLS: ToolDef[] = [
   {
     name: "badge_mcp_check",
     description:
-      "Drive PRM→ASM→DCR/CIMD→authorize→token→tools/list against an MCP server and report 2025-11-25 spec gaps. The one network-touching verb (EM JTBD-5, OP O25). Degrades gracefully offline.",
+      "Read an MCP server's OAuth discovery documents (PRM, then ASM) and report gaps against 2025-11-25. It does not authorize, fetch a token or call tools/list, and audience binding is always unverified. The one network-touching verb (EM JTBD-5, OP O25). Degrades gracefully offline.",
     inputSchema: {
       type: "object",
       properties: { url: { type: "string", description: "the MCP server base URL" } },

@@ -15,7 +15,7 @@ Run it from GitHub with no clone: `npx -y -p github:naman10parikh/badge badge --
 
 ## CLI (`badge`)
 
-- [init](src/cli/init.ts): `badge init --provider <clerk|betterauth|workos|stytch> [--target <dir>]` scaffolds a working sign-in to protected-route flow.
+- [init](src/cli/init.ts): `badge init --provider <clerk|betterauth|workos|stytch> [--target <dir>]` scaffolds a working sign-in to protected-route flow. Only `clerk` writes files; the others return `scaffolded: false`.
 - [classify](src/cli/classify.ts): `badge classify "<task>"` places the plane and classifies P1/P2/P3/P4, with the default tool and the reason.
 - [advise](src/cli/advise.ts): `badge advise --use-case <consumer|b2b|enterprise|self-host> [--mau <n>]` returns a provider decision with price breakpoints.
 - [audit](src/cli/audit.ts): `badge audit <path> [--mcp|--scim|--agent|--saml]` runs the pitfall checklist and gives each finding a severity and a fix.

@@ -63,6 +63,14 @@ describe("badge-mcp stdio server", () => {
     for (const t of result.tools) expect(t.inputSchema).toBeTruthy();
   });
 
+  it("badge_audit does not promise a rotation check, because no detector does one", async () => {
+    const [res] = await rpc([{ jsonrpc: "2.0", id: 1, method: "tools/list" }]);
+    const { tools } = res.result as { tools: Array<{ name: string; description: string }> };
+    const auditTool = tools.find((t) => t.name === "badge_audit");
+    expect(auditTool?.description).toContain("redirect exactness");
+    expect(auditTool?.description).not.toMatch(/rotation/i);
+  });
+
   it("tools/call badge_classify DELEGATES to the CLI logic (P1/Stytch)", async () => {
     const [res] = await rpc([
       {

@@ -72,7 +72,7 @@ program
 
 program
   .command("audit")
-  .description("run the pitfall checklist (PKCE method, RFC-8707 bind, account-linking, rotation, redirect, alg=none)")
+  .description("run the pitfall checklist (PKCE method, RFC-8707 bind, account-linking, redirect, token in a URL or log, alg=none)")
   .argument("<path>", "path to the auth/OAuth/MCP config or code to audit")
   .option("--mcp", "audit as an MCP server OAuth config", false)
   .option("--scim", "audit SCIM provisioning", false)
@@ -110,7 +110,7 @@ program
 
 program
   .command("mcp-check")
-  .description("drive PRM→ASM→DCR/CIMD→authorize→token→tools/list against an MCP server; report 2025-11-25 spec gaps")
+  .description("read an MCP server's OAuth discovery documents (PRM, then ASM); report gaps against 2025-11-25")
   .argument("<url>", "the MCP server base URL")
   .option("--json", "emit structured JSON")
   .action(async (url: string, _opts, cmd: Command) => {

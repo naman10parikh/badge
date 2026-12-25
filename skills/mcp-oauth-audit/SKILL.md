@@ -16,7 +16,8 @@ Securing or auditing an MCP server's OAuth, or any OAuth-2.1 provider an agent w
 
 ## Steps
 
-1. **State the spec target (model: haiku):** **2025-11-25** (track the 2026-07-28 RC). If a plan
+1. **State the spec target (model: haiku):** badge checks against **2025-11-25**. The current
+   spec is 2026-07-28, so say that when you report a result. If a plan
    cites only 2025-06-18, that's a currency bug (KP-E1, `brain/KNOWN-PITFALLS.md`).
 
 2. **Static audit of the config/code (model: sonnet) — `badge audit <path> --mcp` (no live keys, Q7):**
@@ -27,7 +28,7 @@ Securing or auditing an MCP server's OAuth, or any OAuth-2.1 provider an agent w
      URI on the auth code AND refresh row (KP-A1 / GHSA-p2fr-6hmx-4528 — the stable 1.6.x BetterAuth
      line was NOT patched; require 1.7.0).
    - **Exact-match, HTTPS-only redirect URIs** (KP-F2; `javascript:` redirect XSS).
-   - **Refresh rotation = atomic find-then-delete** (KP-A3; a naive read-then-write forks the token
+   - **Refresh rotation = atomic find-then-delete** (KP-A3; read the code for this one, `badge audit` does not check it; a naive read-then-write forks the token
      family instead of protecting it).
    - **No token passthrough; tokens in Authorization header only, never logged, never in a URL** (KP-J2).
 
