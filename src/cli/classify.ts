@@ -144,6 +144,14 @@ const AGENT_SIGNALS = [
   "connected apps",
 ];
 
+/** True when the signal starts at a word start, so "react interface" does not count as "act in". */
+function hasSignal(text: string, signal: string): boolean {
+  for (let i = text.indexOf(signal); i !== -1; i = text.indexOf(signal, i + 1)) {
+    if (i === 0 || !/[a-z0-9]/.test(text[i - 1])) return true;
+  }
+  return false;
+}
+
 /**
  * Classify a task into plane + (if agent) P1-P4 with the default tool + rationale.
  * @param task the free-text task description.
@@ -171,7 +179,7 @@ export function classify(task: string): HandlerResult {
   }
 
   // Agent task — find the most specific P (rules are ordered P3, P2, P4, P1).
-  const matched = PROBLEM_RULES.find((rule) => rule.signals.some((sig) => t.includes(sig)));
+  const matched = PROBLEM_RULES.find((rule) => rule.signals.some((sig) => hasSignal(t, sig)));
   const rule =
     matched ??
     // Default for an agent task with no specific P signal: P1 (the most common shape —

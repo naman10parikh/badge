@@ -65,7 +65,7 @@ const DETECTORS: Detector[] = [
   // KP-A2 — `alg=none` advertised in the discovery doc → unsigned tokens.
   {
     test: (t) =>
-      /alg\s*[:=]\s*["']?none/.test(t) ||
+      /alg["']?\s*[:=]\s*["']?none/.test(t) ||
       /id_token_signing_alg[^\n]*none/.test(t) ||
       /signing_alg_values_supported[^\]]*none/.test(t),
     finding: {
@@ -81,6 +81,9 @@ const DETECTORS: Detector[] = [
     test: (t) =>
       /redirect_uri[^\n]*\*/.test(t) ||
       /redirect_uris?\s*[:=][^\n]*["']\*/.test(t) ||
+      // A pretty-printed array puts each URI on its own line: look through to the closing bracket.
+      /redirect_uris["']?\s*[:=]\s*\[[^\]]*["'](https?:\/\/)?[^"'\s]*\*/.test(t) ||
+      /redirect_uris["']?\s*[:=]\s*\[[^\]]*["']http:\/\/(?!localhost|127\.0\.0\.1)/.test(t) ||
       /(redirect_uri|callback)[^\n]*http:\/\/(?!localhost|127\.0\.0\.1)/.test(t),
     finding: {
       severity: "medium",
