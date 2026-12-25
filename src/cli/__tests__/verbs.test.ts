@@ -6,6 +6,7 @@
 // unreachable URL — no real network needed).
 
 import { describe, it, expect } from "vitest";
+import { createServer } from "node:http";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { audit, type AuditResult } from "../audit.js";
@@ -30,6 +31,17 @@ describe("audit — the pitfall checklist (KP A-J)", () => {
     const r = audit({ path: join(FIXTURES, "clean") }).data as AuditResult;
     expect(r.clean).toBe(true);
     expect(r.findings.length).toBe(0);
+  });
+
+  it("KP-E1: names 2026-07-28 as the current MCP spec, not a release candidate", () => {
+    const r = audit({ path: join(FIXTURES, "stale-mcp-spec"), kind: "mcp" }).data as AuditResult;
+    const e1 = r.findings.find((f) => f.rule === "KP-E1");
+    expect(e1?.detected).toContain("current spec is 2026-07-28");
+    expect(`${e1?.detected} ${e1?.fix}`).not.toMatch(/\bRC\b|latest stable/i);
+  });
+
+  it("an empty path throws instead of auditing the current folder", () => {
+    expect(() => audit({ path: "" })).toThrow(/empty path/);
   });
 
   it("missing path throws BadgeError (chaos: corrupt input)", () => {
@@ -159,6 +171,14 @@ describe("mcp-check — discovery dance, offline-graceful (EM JTBD-5)", () => {
   it("refuses the metadata hostname and IPv4-mapped-IPv6 metadata literal — KP-A4 SSRF", async () => {
     await expect(mcpCheck("https://metadata.google.internal/computeMetadata/v1/")).rejects.toThrow(/metadata|SSRF/i);
     await expect(mcpCheck("https://[::ffff:169.254.169.254]/")).rejects.toThrow(/SSRF|internal/i);
+  });
+
+  it("refuses an internal authorization server named by the remote document (KP-A4 SSRF)", async () => {
+    const srv = createServer((_req, res) => res.end('{"authorization_servers":["https://169.254.169.254"]}'));
+    await new Promise<void>((ok) => srv.listen(0, "127.0.0.1", ok));
+    const { port } = srv.address() as { port: number };
+    await expect(mcpCheck(`http://127.0.0.1:${port}/mcp`)).rejects.toThrow(/SSRF/);
+    srv.close();
   });
 
   it("still ALLOWS localhost (the documented dev exception) — not SSRF-blocked", async () => {

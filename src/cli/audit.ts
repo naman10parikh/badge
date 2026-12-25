@@ -1,7 +1,7 @@
 // src/cli/audit.ts — `badge audit <path>` (B4a): run the pitfall checklist statically
 // against auth/OAuth/MCP config or code. No live keys (Q7) — detects from the config text
-// (PKCE method string, redirect-URI shape, alg list, account-linking flags, rotation
-// pattern). Flags { severity, rule, cve?, fix }. Grounded in KP A-J (the 2026-05-31 batch).
+// (PKCE method string, redirect-URI shape, alg list, account-linking flags, token
+// in a URL or log). Flags { severity, rule, cve?, fix }. Grounded in KP A-J (the 2026-05-31 batch).
 // Works offline (PLAN §9 chaos no-network). The seam the auth-lint hook (B6) shares.
 
 import { readFileSync, statSync, readdirSync } from "node:fs";
@@ -154,8 +154,8 @@ const KIND_DETECTORS: Record<AuditKind, Detector[]> = {
       finding: {
         severity: "medium",
         rule: "KP-E1",
-        detected: "Targets the stale MCP spec revision 2025-06-18 — the latest STABLE is 2025-11-25 (2026-07-28 RC in flight).",
-        fix: "Implement to 2025-11-25 (CIMD recommended over DCR per SEP-991, OIDC discovery, incremental-scope step-up); track the 2026-07-28 RC (OP O23/O24).",
+        detected: "Targets the stale MCP spec revision 2025-06-18. The current spec is 2026-07-28; badge's own checks still target 2025-11-25.",
+        fix: "Implement to the current 2026-07-28 spec, which deprecates DCR in favour of CIMD. It builds on 2025-11-25 (CIMD recommended over DCR per SEP-991, OIDC discovery, incremental-scope step-up). badge does not check what is new in 2026-07-28, so check that against the spec itself (OP O23/O24).",
       },
     },
     {
@@ -300,6 +300,7 @@ function readTarget(path: string): { text: string; parseWarnings: string[] } {
  * @param opts path (required) + optional kind (mcp|scim|agent|saml) to enable extra detectors.
  */
 export function audit(opts: { path: string; kind?: AuditKind }): HandlerResult {
+  if (!opts.path.trim()) throw new BadgeError("empty path: pass the file or folder to audit");
   const { text: raw, parseWarnings } = readTarget(opts.path);
   const text = raw.toLowerCase();
 

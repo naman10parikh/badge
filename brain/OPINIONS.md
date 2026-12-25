@@ -99,8 +99,8 @@ Because "without per-action logs, incidents can't be reconstructed" — and Cler
 
 ## On MCP OAuth implementation
 
-**O23. ALWAYS implement to the 2025-11-25 MCP spec (and track the 2026-07-28 RC); NEVER ship against 2025-06-18 just because the internal corpus references it.**
-Because the internal `mcp-first-connectors.md` is one revision behind. The 06-18 MUSTs still hold, but 11-25 adds CIMD, OIDC discovery, incremental-scope step-up, and the `WWW-Authenticate`-optional relaxation. Source: `ecosystem-06` §one-revision-behind.
+**O23. ALWAYS implement to the current MCP spec, 2026-07-28 (badge's own checks still target 2025-11-25); NEVER ship against 2025-06-18 just because the internal corpus references it.**
+Because the internal `mcp-first-connectors.md` is two revisions behind. The 06-18 MUSTs still hold, but 11-25 adds CIMD, OIDC discovery, incremental-scope step-up, and the `WWW-Authenticate`-optional relaxation. Source: `ecosystem-06` §one-revision-behind.
 
 **O24. ALWAYS prefer CIMD > DCR > pre-registered (the internal rule's order is backwards).**
 Because SEP-991 (2025-11-25) made CIMD the *recommended* registration mechanism — `client_id` is an HTTPS URL to a hosted JSON doc; no DB write, no unbounded DCR table, no coordination. The internal "DCR > CIMD" should be flipped. Source: `ecosystem-06` §CIMD; `ecosystem-10` §Energy recommendation.

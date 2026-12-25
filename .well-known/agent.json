@@ -60,7 +60,7 @@
     {
       "id": "audit",
       "name": "Audit an auth/OAuth/MCP config",
-      "description": "Run the pitfall checklist (PKCE method, RFC-8707 audience bind, account-linking gate, rotation atomicity, redirect exactness, alg=none) and flag severity + the fix.",
+      "description": "Run the pitfall checklist (PKCE method, RFC-8707 audience bind, account-linking gate, redirect exactness, token in a URL or log, alg=none) and flag severity + the fix.",
       "tags": ["audit", "security", "oauth", "mcp", "cve"],
       "cli": "node bin/badge audit <path> --mcp --json",
       "mcpTool": "badge_audit",

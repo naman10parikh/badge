@@ -106,7 +106,7 @@ pnpm install
 pnpm build
 node bin/badge classify "an agent needs to call my MCP server" --json
 node bin/badge advise --use-case enterprise --mau 100000 --json
-pnpm test          # 87 tests
+pnpm test          # unit, contract and chaos tests
 pnpm run eval      # 14 golden tasks and a 51-row labelled classification set
 ```
 
@@ -116,22 +116,22 @@ http://localhost:7788. Agents use the CLI and the MCP server.
 
 ## How it works
 
-Every command takes `--json`, and the same verbs are MCP tools on the `badge-mcp` server (stdio).
+Every command takes `--json`, and all of them except `init` and `runs` are also MCP tools on the `badge-mcp` server (stdio).
 
 | Command | MCP tool | What it does |
 | --- | --- | --- |
-| `badge init --provider clerk` | | Writes a working sign-in to protected-route flow into a Next.js app. Clerk by default; BetterAuth, WorkOS and Stytch also work. |
+| `badge init --provider clerk` | | Writes a working sign-in to protected-route flow into a Next.js app. Only Clerk is scaffolded today. BetterAuth, WorkOS and Stytch are accepted, but they write no files and return `scaffolded: false`. |
 | `badge classify "<task>"` | `badge_classify` | Places the plane (human sign-in or agent and MCP auth) and classifies an agent-auth task as P1, P2, P3 or P4 before any tool is picked. This is badge's core verb. |
 | `badge advise --use-case enterprise --mau 100000` | `badge_advise` | Returns a provider decision with price breakpoints and the enterprise checklist, not a feature table. |
-| `badge audit <path> --mcp` | `badge_audit` | Runs the pitfall checklist: PKCE method, RFC 8707 audience binding, account-linking gate, rotation atomicity, exact redirects, `alg=none`. |
+| `badge audit <path> --mcp` | `badge_audit` | Runs the pitfall checklist: PKCE method, RFC 8707 audience binding, account-linking gate, tokens in a URL or log, exact redirects, `alg=none`. |
 | `badge saml-triage "<symptom>"` | `badge_saml_triage` | Runs the 7-step SAML/SSO triage runbook. |
 | `badge migrate --from clerk --to betterauth` | `badge_migrate` | Plans a dual-validation window and names the four casualties: sessions, SSO connections, social links and custom claims. |
-| `badge mcp-check <url>` | `badge_mcp_check` | Walks an MCP server's OAuth discovery (PRM, ASM, DCR or CIMD, authorize, token, tools/list) and reports spec gaps. |
+| `badge mcp-check <url>` | `badge_mcp_check` | Reads an MCP server's OAuth discovery documents (PRM, then ASM) and reports gaps in registration, PKCE and signing algorithm. It does not authorize, fetch a token or call tools/list. |
 | `badge runs` | | Summarises the run log, `logs/runs.jsonl`. |
 
 The commands are thin. The asset is the brain in [`brain/`](brain/): judgment built from 16 named incidents, 35 taste
-stances and version-pinned CVEs, searched with BM25 (`bash scripts/memory-search.sh "<query>"`). Its spec target is
-MCP 2025-11-25, with CIMD preferred over DCR. badge does not do payments (that is penny), the login-box UI (pixel), the
+stances and version-pinned CVEs, searched by matching-line count, weighted by source and recency (`bash scripts/memory-search.sh "<query>"`). Its spec target is
+MCP 2025-11-25, one version behind the current 2026-07-28, with CIMD preferred over DCR. badge does not do payments (that is penny), the login-box UI (pixel), the
 users-table schema (acorn) or deploy and CI (rocket).
 
 Around the brain sit the parts of a full harness: a persona in [`identity/`](identity/), five skills, the CLI, an
