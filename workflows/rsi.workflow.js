@@ -207,7 +207,9 @@ async function main() {
   console.log(`badge RSI engine — ${DRY_RUN ? "DRY-RUN (no network/writes)" : "LIVE"} — ${new Date().toISOString()}`);
   let outcome = "ok";
   try {
-    const { changed } = await refreshBrain();
+    const { changed, checked } = await refreshBrain();
+    // One source down is tolerated. None reachable means nothing was watched, so it is not "ok".
+    if (!DRY_RUN && checked === 0) outcome = "error";
     const { ok: matrixOk } = await reVerifyToolMatrix();
     const { passed: evalPassed } = runEvalPyramid();
     const gateGreen = proposeValidateShip(changed, matrixOk, evalPassed);

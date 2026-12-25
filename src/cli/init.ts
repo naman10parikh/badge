@@ -80,15 +80,26 @@ function resolveClerkEnv(): { publishableKey: string; secretKey: string; usedEnv
 }
 
 function scaffoldClerk(target: string): InitResult {
+  // Next.js ignores src/app and src/pages once app/ exists at the root, so scaffolding there would
+  // switch off the user's whole app. Stop before writing anything. A root app/ or pages/ means
+  // Next.js already ignores the src folders, so there is nothing to switch off.
+  const inSrc = ["app", "pages"].find((d) => existsSync(join(target, "src", d)));
+  if (inSrc && !["app", "pages"].some((d) => existsSync(join(target, d)))) {
+    throw new BadgeError(
+      `${target} keeps its app in src/${inSrc}, but init writes app/ at the root, which makes Next.js ignore src/${inSrc}. Nothing was written. Run init on an app without a src folder and copy the files across.`,
+    );
+  }
   const env = resolveClerkEnv();
   const files: TemplateFile[] = clerkTemplate({ publishableKey: env.publishableKey, secretKey: env.secretKey });
+
+  // Pin first: a package.json that does not parse must stop init before any file is replaced.
+  const pinned = pinClerkDependency(target);
 
   const written: string[] = [];
   for (const f of files) {
     atomicWrite(join(target, f.path), f.content);
     written.push(f.path);
   }
-  const pinned = pinClerkDependency(target);
 
   const notes = [
     "middleware.ts protects /dashboard explicitly — Clerk Core 3 clerkMiddleware() protects NOTHING by default (KP-D2).",

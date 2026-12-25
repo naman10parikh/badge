@@ -107,11 +107,19 @@ export function samlTriage(symptom: string): HandlerResult {
   const nothingChanged = /nothing changed/.test(t) || /didn't change anything/.test(t) || /no changes/.test(t);
 
   const ruleText = signatureFailing && nothingChanged ? t.replaceAll("redirect", "") : t;
-  let chosen = CAUSE_RULES.find((r) => r.signals.some((s) => ruleText.includes(s)));
+  // Short signals must start a word: "macs" holds "acs", "little" holds "ttl", "o'clock" holds "clock".
+  const hasSignal = (s: string): boolean =>
+    ["acs", "ttl", "clock"].includes(s) ? new RegExp(`(?<![a-z0-9]|o['’])${s}`).test(ruleText) : ruleText.includes(s);
+  let chosen = CAUSE_RULES.find((r) => r.signals.some(hasSignal));
   if (!chosen && (signatureFailing || nothingChanged)) {
     chosen = DEFAULT_CAUSE;
   }
-  const cause = chosen ?? DEFAULT_CAUSE;
+  // A symptom that says the certificate expired or was rotated names the cause itself (KP-G1):
+  // the bare "expired" in the clock-skew rule must not claim it.
+  const certTell =
+    /\bcert(?:ificate)?s?\s+(?:(?:has|have|had|is|was|were|just|already|silently|got|been)\s+)*(?:expired|rotated)\b/.test(t) ||
+    /\b(?:expired|rotated)\s+(?:(?:its|their|the|our|idp|saml|signing)\s+)*cert/.test(t);
+  const cause = certTell ? DEFAULT_CAUSE : (chosen ?? DEFAULT_CAUSE);
 
   const result: TriageResult = {
     symptom: trimmed,

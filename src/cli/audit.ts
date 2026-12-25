@@ -128,10 +128,14 @@ const DETECTORS: Detector[] = [
       // Closed if linking is explicitly false (`autolink...": false`) or described as disabled.
       const linkingDisabled =
         /auto.?link[a-z]*["']?\s*[:=]\s*(false|"false")/.test(t) ||
-        /link[a-z]*["']?\s*[:=]\s*(false|"false")/.test(t) ||
+        /(?<!magic[_-]?)link(?!edin)[a-z]*["']?\s*[:=]\s*(false|"false")/.test(t) ||
         /link[a-z\s-]*disabl/.test(t) ||
         /disabl[a-z\s-]*link/.test(t);
-      if (linkingDisabled) return false;
+      // An explicit `true` wins: another link setting, or another file in the folder, does not close it.
+      // `disableAutoLinking: true` is not such a `true`.
+      const linkingEnabled =
+        /(?<!disabl[a-z_-]*)auto.?link(?![a-z_-]*disabl)[a-z_]*["']?\s*[:=]\s*(true|"true")/.test(t);
+      if (linkingDisabled && !linkingEnabled) return false;
       return (
         /auto.?link/.test(t) ||
         (/email.?match/.test(t) && /link/.test(t)) ||
@@ -175,7 +179,8 @@ const KIND_DETECTORS: Record<AuditKind, Detector[]> = {
   scim: [
     {
       // KP-H1 — unsigned SCIM events processed.
-      test: (t) => /scim/.test(t) && !/(signature|verify|hmac|sign)/.test(t),
+      test: (t) => /scim/.test(t) && // "assign", "design" and "sign-in" are not a signature check.
+        !/signature|verify|hmac|(?<!as|de|re)sign(?:ed|ing)(?![\s_-]?in)|\bsign\b(?![\s_-]?(?:in|up|out|on)\b)/.test(t),
       finding: {
         severity: "high",
         rule: "KP-H1",
@@ -305,7 +310,13 @@ function readTarget(path: string): { text: string; parseWarnings: string[] } {
 export function audit(opts: { path: string; kind?: AuditKind }): HandlerResult {
   if (!opts.path.trim()) throw new BadgeError("empty path: pass the file or folder to audit");
   const { text: raw, parseWarnings } = readTarget(opts.path);
-  const text = raw.toLowerCase();
+  // TypeScript code spells the OAuth names in camelCase; the detectors match the snake_case names.
+  // A setting counts only when a literal follows it, and assigning a token is not a token in a URL.
+  const text = raw
+    .toLowerCase()
+    .replace(/codechallengemethod(?=["']?\s*[:=]\s*["'])/g, "code_challenge_method")
+    .replace(/redirecturi(?=s?["']?\s*[:=]\s*["'[])/g, "redirect_uri")
+    .replace(/(access|refresh)token(?!\s*=)/g, "$1_token");
 
   const detectors = [...DETECTORS, ...(opts.kind ? KIND_DETECTORS[opts.kind] : [])];
   const findings: Finding[] = [];

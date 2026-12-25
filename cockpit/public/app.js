@@ -210,8 +210,8 @@ async function loadRuns() {
     return;
   }
   const rows = r.rows || [];
-  const ok = rows.filter((x) => x.outcome === "ok").length;
-  const err = rows.length - ok;
+  const ok = r.ok_total ?? 0;
+  const err = r.error_total ?? 0;
   summary.innerHTML =
     `<span class="chip"><strong>${r.total ?? rows.length}</strong> total runs</span>` +
     `<span class="chip"><strong>${ok}</strong> ok</span>` +
@@ -344,6 +344,7 @@ function renderAnswer(verb, a) {
     h += `<span class="ans-tool">${a.clean ? "clean ✓" : `${(a.findings || []).length} finding(s)`}</span>`;
     h += `<span class="ans-plane">${esc(a.path ?? "")}</span>`;
     h += "</div>";
+    h += listSection("Incomplete audit: these files could not be parsed, do not treat this as clean", a.parseWarnings);
     for (const f of a.findings || []) {
       h += `<div class="ans-section"><div class="k">${esc(f.severity)} · ${esc(f.rule)}${f.cve ? " · " + esc(f.cve) : ""}</div>`;
       h += `<p class="ans-rationale">${esc(f.detected || "")}</p>`;
@@ -356,6 +357,8 @@ function renderAnswer(verb, a) {
   if (verb === "saml-triage") {
     let h = '<div class="ans-head"><span class="ans-tool">7-step SSO/SAML triage</span>';
     h += `<span class="ans-plane">${esc(a.symptom ?? "")}</span></div>`;
+    h += `<div class="ans-section"><div class="k">most likely</div><p class="ans-rationale">${esc(a.most_likely_cause ?? "")}</p></div>`;
+    h += `<div class="ans-section"><div class="k">fix</div><p class="ans-rationale">${esc(a.fix ?? "")}</p></div>`;
     h += '<ol class="ans-list">';
     for (const st of a.steps || []) {
       h += `<li>${esc(st.check)} <span class="cite">${esc(st.cite || "")}</span></li>`;

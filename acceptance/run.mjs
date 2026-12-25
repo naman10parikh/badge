@@ -93,7 +93,10 @@ for (const bin of ["npx", "pnpm"]) {
 
 // ── one acceptance pass ─────────────────────────────────────────────────────────────────
 function onePass(idx) {
-  const target = FIXED_TARGET ?? mkdtempSync(join(tmpdir(), "badge-accept-"));
+  // create-next-app uses the folder name as the npm name, which must be lower case. mkdtemp's
+  // random suffix is mixed case, so the app gets its own folder inside the temporary one.
+  const tmpRoot = FIXED_TARGET ?? mkdtempSync(join(tmpdir(), "badge-accept-"));
+  const target = FIXED_TARGET ?? join(tmpRoot, "app");
   const sh = (cmd, cmdArgs, cwd) => execFileSync(cmd, cmdArgs, { cwd: cwd ?? REPO_ROOT, stdio: "inherit", env: process.env });
   try {
     // 1. ephemeral Next.js target.
@@ -116,7 +119,7 @@ function onePass(idx) {
   } finally {
     if (!keep && !FIXED_TARGET) {
       try {
-        rmSync(target, { recursive: true, force: true });
+        rmSync(tmpRoot, { recursive: true, force: true });
       } catch {
         // best-effort cleanup of the ephemeral dir.
       }

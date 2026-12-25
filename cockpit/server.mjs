@@ -120,7 +120,20 @@ function runSearch(query, limit = 6) {
       "bash",
       ["scripts/memory-search.sh", query, "--limit", String(limit)],
       { cwd: REPO, timeout: EXEC_TIMEOUT_MS, maxBuffer: 4 * 1024 * 1024 },
-      (err, stdout) => {
+      (err, stdout, stderr) => {
+        // The script exits 0 when nothing matches, so an error here is a failed or cut-off search.
+        if (err) {
+          const out = (stdout || "").trim();
+          if (err.killed) {
+            // Hits are printed best first, so keep the ones already found, but say the list is cut.
+            const found = out ? `\n\nFound before it stopped:\n${out}` : "";
+            return resolve({
+              ok: false,
+              error: `search stopped after ${EXEC_TIMEOUT_MS / 1000}s, so this is not complete. Try fewer words.${found}`,
+            });
+          }
+          return resolve({ ok: false, error: `search failed: ${(stderr || "").trim() || out || err.message}` });
+        }
         // memory-search.sh prints human-formatted ranked hits; the SPA renders the text
         // block verbatim in a <pre>. We pass it through rather than re-parse (the cited
         // node ids — KP-A1 / BTS-5 — are already in the text, which is the whole point).
@@ -160,7 +173,15 @@ async function readRuns(limit = 200) {
       }
     }
     rows.reverse(); // newest first
-    return { ok: true, rows: rows.slice(0, limit), total: lines.length };
+    // Count over every run, not only the rows sent, so the three numbers add up.
+    const okTotal = rows.filter((r) => r?.outcome === "ok").length;
+    return {
+      ok: true,
+      rows: rows.slice(0, limit),
+      total: rows.length,
+      ok_total: okTotal,
+      error_total: rows.length - okTotal,
+    };
   } catch (e) {
     return { ok: false, error: e.message };
   }
@@ -237,7 +258,13 @@ const server = createServer(async (req, res) => {
     res.end(JSON.stringify({ ok: false, error: "forbidden host — cockpit is 127.0.0.1-only" }));
     return;
   }
-  const url = new URL(req.url, `http://${HOST}:${PORT}`);
+  let url;
+  try {
+    url = new URL(req.url, `http://${HOST}:${PORT}`);
+  } catch {
+    // e.g. "GET //". Uncaught in this async handler, it would end the whole process.
+    return sendJson(res, 400, { ok: false, error: "bad request path" });
+  }
   const path = url.pathname;
 
   try {
