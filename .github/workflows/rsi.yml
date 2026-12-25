@@ -70,7 +70,11 @@ jobs:
           } > "$RUNNER_TEMP/proposal-issue.md"
           number=$(gh issue list --label proposal --state open --limit 1 --json number --jq '.[0].number // empty')
           if [ -n "$number" ]; then
-            gh issue edit "$number" --body-file "$RUNNER_TEMP/proposal-issue.md"
+            # The snapshot never flags a change twice, so keep the flags still waiting in the open issue.
+            # Newest first, cut below GitHub's limit of 65536 characters so the update cannot fail on size.
+            { echo; gh issue view "$number" --json body --jq .body; } >> "$RUNNER_TEMP/proposal-issue.md"
+            head -c 60000 "$RUNNER_TEMP/proposal-issue.md" > "$RUNNER_TEMP/proposal-issue-body.md"
+            gh issue edit "$number" --body-file "$RUNNER_TEMP/proposal-issue-body.md"
           else
             gh issue create --title "Badge: proposal from the self-improvement loop" --label proposal --body-file "$RUNNER_TEMP/proposal-issue.md"
           fi

@@ -53,10 +53,10 @@ function canonical(url: string): URL {
 // mcp-check at a local MCP server.
 
 /** True for an IP literal that targets an internal/link-local/metadata range (NOT loopback). */
-function isInternalIp(addr: string): boolean {
+function isInternalIp(addr: string, allowLoopback = true): boolean {
   const a = addr.toLowerCase();
-  // Loopback is the intentional exception (localhost dev) — never treated as internal here.
-  if (a === "::1" || a.startsWith("127.")) return false;
+  // Loopback is the intentional exception (localhost dev), unless the caller rules it out.
+  if (a === "::1" || a.startsWith("127.")) return !allowLoopback;
   if (isIP(addr) === 4) {
     const o = addr.split(".").map(Number);
     if (o.length !== 4 || o.some((n) => Number.isNaN(n))) return true; // malformed → reject
@@ -77,16 +77,28 @@ function isInternalIp(addr: string): boolean {
   // two hextets (::ffff:a9fe:a9fe). Decode either and re-check the embedded v4.
   if (v6.startsWith("::ffff:")) {
     const tail = v6.slice("::ffff:".length);
-    if (isIP(tail) === 4) return isInternalIp(tail);
+    if (isIP(tail) === 4) return isInternalIp(tail, allowLoopback);
     const hx = /^([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(tail);
     if (hx) {
       const hi = parseInt(hx[1], 16);
       const lo = parseInt(hx[2], 16);
       const dotted = `${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`;
-      return isInternalIp(dotted);
+      return isInternalIp(dotted, allowLoopback);
     }
   }
   return false;
+}
+
+/** True when the URL the operator typed is a local dev server, the one case where loopback is a fair target. */
+async function isLoopback(u: URL): Promise<boolean> {
+  const host = u.hostname.replace(/^\[/, "").replace(/\]$/, "");
+  if (host.toLowerCase() === "localhost") return true;
+  try {
+    const addrs = await lookup(host, { all: true });
+    return addrs.length > 0 && addrs.every(({ address }) => !isInternalIp(address) && isInternalIp(address, false));
+  } catch {
+    return false; // unresolvable host: tryFetch reports it as offline.
+  }
 }
 
 /**
@@ -94,7 +106,7 @@ function isInternalIp(addr: string): boolean {
  * network touch (KP-A4 SSRF). DNS names are resolved first because a name like
  * `metadata.google.internal` resolves to 169.254.169.254. Throws BadgeError on a hit.
  */
-async function assertNotInternal(u: URL): Promise<void> {
+async function assertNotInternal(u: URL, allowLoopback = true): Promise<void> {
   // url.hostname keeps the brackets on an IPv6 literal ([::ffff:a9fe:a9fe]) — strip them so
   // isIP() recognizes it; otherwise a bracketed-IPv6 SSRF target slips to the DNS path.
   const host = u.hostname.replace(/^\[/, "").replace(/\]$/, "");
@@ -106,7 +118,7 @@ async function assertNotInternal(u: URL): Promise<void> {
   }
   // An IP literal — check it directly.
   if (isIP(host) !== 0) {
-    if (isInternalIp(host)) {
+    if (isInternalIp(host, allowLoopback)) {
       throw new BadgeError(
         `refusing to fetch "${u.href}" — host is an internal/link-local IP (KP-A4 SSRF; allowlist OIDC issuer hosts, block RFC-1918/link-local/metadata ranges).`,
       );
@@ -114,7 +126,7 @@ async function assertNotInternal(u: URL): Promise<void> {
     return;
   }
   // localhost is the documented dev exception — it resolves to loopback, allow it.
-  if (host.toLowerCase() === "localhost") return;
+  if (allowLoopback && host.toLowerCase() === "localhost") return;
   // A DNS name — resolve and reject if ANY resolved address is internal (DNS-rebinding /
   // metadata aliasing defense). A resolution failure is left to tryFetch's offline path.
   let addrs: { address: string }[];
@@ -124,7 +136,7 @@ async function assertNotInternal(u: URL): Promise<void> {
     return; // unresolvable host → tryFetch returns null → graceful offline result
   }
   for (const { address } of addrs) {
-    if (isInternalIp(address)) {
+    if (isInternalIp(address, allowLoopback)) {
       throw new BadgeError(
         `refusing to fetch "${u.href}" — host "${host}" resolves to an internal/link-local IP ${address} (KP-A4 SSRF).`,
       );
@@ -133,9 +145,11 @@ async function assertNotInternal(u: URL): Promise<void> {
 }
 
 /** Fetch with a hard timeout; returns null on any network failure (offline-graceful). */
-async function tryFetch(url: string, init?: RequestInit): Promise<Response | null> {
+async function tryFetch(url: string, init: RequestInit | undefined, allowLoopback: boolean): Promise<Response | null> {
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
+  // Never cleared: fetch resolves on the headers, and the limit must also cover the body the caller
+  // reads. unref() keeps it from holding the process open.
+  setTimeout(() => ctrl.abort(), TIMEOUT_MS).unref();
   try {
     // Follow redirects by hand: each new address comes from the remote server, so it must pass
     // the same HTTPS + SSRF gate as the first one (KP-A4).
@@ -147,7 +161,7 @@ async function tryFetch(url: string, init?: RequestInit): Promise<Response | nul
       if (![301, 302, 303, 307, 308].includes(res.status) || !location) return res;
       await res.body?.cancel();
       const next = canonical(new URL(location, target).href);
-      await assertNotInternal(next);
+      await assertNotInternal(next, allowLoopback);
       target = next.href;
       if (res.status < 307) req = undefined; // 301/302/303 turn the POST probe into a GET, as fetch does.
     }
@@ -156,8 +170,6 @@ async function tryFetch(url: string, init?: RequestInit): Promise<Response | nul
     if (err instanceof BadgeError) throw err; // a refused address is a refusal, not "offline".
     // Network error / DNS failure / timeout — the offline case. Not fatal (chaos no-network).
     return null;
-  } finally {
-    clearTimeout(timer);
   }
 }
 
@@ -171,10 +183,12 @@ export async function mcpCheck(url: string): Promise<HandlerResult> {
   // (KP-A4). This is the auth employee refusing to commit the SSRF pitfall its own brain
   // documents. Throws BadgeError → dispatch maps to a clean non-zero exit / MCP tool error.
   await assertNotInternal(u);
+  // Loopback is allowed only when the operator typed it; a remote server must not send badge there.
+  const allowLoopback = await isLoopback(u);
   const base = `${u.origin}`;
 
   // Step 1 — probe the MCP endpoint unauthenticated; expect a 401 with WWW-Authenticate.
-  const probe = await tryFetch(u.href, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
+  const probe = await tryFetch(u.href, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }, allowLoopback);
   if (probe === null) {
     // Offline / unreachable — degrade with a clear message (PLAN §9 chaos no-network).
     const offline: McpCheckResult = {
@@ -194,22 +208,23 @@ export async function mcpCheck(url: string): Promise<HandlerResult> {
   const wwwAuth = probe.headers.get("www-authenticate");
 
   // Step 2 — PRM: .well-known/oauth-protected-resource (RFC 9728; SEP-985 allows it without the 401 header).
-  const prmRes = await tryFetch(`${base}/.well-known/oauth-protected-resource`);
-  const prmOk = prmRes !== null && prmRes.ok;
+  const prmRes = await tryFetch(`${base}/.well-known/oauth-protected-resource`, undefined, allowLoopback);
+  let prmOk = prmRes !== null && prmRes.ok;
   let asUrl: string | null = null;
   if (prmOk && prmRes) {
     try {
-      const prm = (await prmRes.json()) as { authorization_servers?: string[] };
-      asUrl = prm.authorization_servers?.[0] ?? null;
+      const prm = (await prmRes.json()) as { authorization_servers?: unknown };
+      const first: unknown = Array.isArray(prm.authorization_servers) ? prm.authorization_servers[0] : null;
+      asUrl = typeof first === "string" && first !== "" ? first : null;
     } catch {
-      // PRM not valid JSON — treat as a gap below.
+      prmOk = false; // a 200 that is not JSON (an app's index.html, say) is not a PRM: a gap below.
     }
   }
 
   // Step 3 — ASM: .well-known/oauth-authorization-server (RFC 8414).
   const asmTarget = asUrl ? `${asUrl.replace(/\/$/, "")}/.well-known/oauth-authorization-server` : `${base}/.well-known/oauth-authorization-server`;
-  if (asUrl) await assertNotInternal(canonical(asmTarget)); // the address came from the remote document (KP-A4)
-  const asmRes = await tryFetch(asmTarget);
+  if (asUrl) await assertNotInternal(canonical(asmTarget), allowLoopback); // the address came from the remote document (KP-A4)
+  const asmRes = await tryFetch(asmTarget, undefined, allowLoopback);
   const asmOk = asmRes !== null && asmRes.ok;
   let registration: McpCheckResult["registration"] = "unknown";
   let pkce: McpCheckResult["pkce_method"] = "unknown";
@@ -244,7 +259,8 @@ export async function mcpCheck(url: string): Promise<HandlerResult> {
     gaps.push("authorization-server metadata (.well-known/oauth-authorization-server) not reachable — cannot verify registration / PKCE / signing alg (KP-E5).");
   }
 
-  if (!prmOk) gaps.push("protected-resource metadata (.well-known/oauth-protected-resource) not reachable — discovery should start here (EM 9.1 / SEP-985).");
+  if (!prmOk) gaps.push("protected-resource metadata (.well-known/oauth-protected-resource) not reachable or not valid JSON — discovery should start here (EM 9.1 / SEP-985).");
+  else if (asUrl === null) gaps.push("protected-resource metadata names no authorization server in authorization_servers; an MCP client cannot find where to sign in (EM 9.1).");
   if (probe.status !== 401 && !wwwAuth) gaps.push(`unauthenticated probe returned ${probe.status} without a WWW-Authenticate: Bearer header — expected 401 → resource_metadata pointer (EM 5.1).`);
 
   const result: McpCheckResult = {

@@ -6,6 +6,7 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { BadgeError } from "./output.js";
 import type { HandlerResult } from "./dispatch.js";
 import type { RunRecord } from "../obs/runs.js";
 
@@ -54,7 +55,14 @@ function percentile(sorted: number[], p: number): number {
 export function runsView(opts: { since?: string }): HandlerResult {
   let records = readRuns();
   if (opts.since) {
-    records = records.filter((r) => r.ts >= opts.since!);
+    // Compare moments, not text. A time with no zone is read as UTC, the zone the log is written in.
+    // The shape is checked first because Date.parse alone also accepts loose, non-ISO text.
+    const iso = /^\d{4}-\d\d-\d\d(T\d\d:\d\d(:\d\d(\.\d+)?)?(Z|[+-]\d\d:?\d\d)?)?$/.exec(opts.since);
+    const since = iso ? Date.parse(iso[1] && !iso[4] ? `${opts.since}Z` : opts.since) : NaN;
+    if (Number.isNaN(since)) {
+      throw new BadgeError(`--since "${opts.since}" is not an ISO timestamp, e.g. 2026-06-13T07:00:00Z`);
+    }
+    records = records.filter((r) => Date.parse(r.ts) >= since);
   }
 
   const byCmd: Record<string, number> = {};

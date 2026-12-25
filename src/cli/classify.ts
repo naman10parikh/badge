@@ -164,7 +164,8 @@ export function classify(task: string): HandlerResult {
   }
   const t = trimmed.toLowerCase();
 
-  const isAgent = AGENT_SIGNALS.some((s) => t.includes(s));
+  // "llm" must start or end a word ("llms", "litellm"): "enrollment" contains it. Same rule as route.ts.
+  const isAgent = AGENT_SIGNALS.some((s) => (s === "llm" ? /(?<![a-z])llm|llm(?![a-z])/.test(t) : t.includes(s)));
   if (!isAgent) {
     const result: Classification = {
       plane: 1,
