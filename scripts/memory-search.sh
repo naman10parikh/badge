@@ -209,7 +209,7 @@ node_id_for() {
   # Header line at or above the match: ### A1.  |  ## SCENARIO 5  |  **O16.  |  ## JTBD-4
   local hdr
   hdr=$(sed -n "1,${match_line}p" "$file" 2>/dev/null \
-    | grep -nE '^#{2,3} (SCENARIO )?[A-Z]?[0-9]+|^#{2,3} JTBD-[0-9]+|^\*\*[A-Z][0-9]+\.' \
+    | grep -nE '^#{2,3} (SCENARIO )?[A-Z]?[0-9]+|^#{2,3} JTBD-[0-9]+|^(- )?\*\*[A-Z][0-9]+\.' \
     | tail -1)
   [ -z "$hdr" ] && return 0
   local hdr_text="${hdr#*:}"

@@ -106,7 +106,8 @@ export function samlTriage(symptom: string): HandlerResult {
   const signatureFailing = /(signature|sig)\s*(validation|verif|fail)/.test(t) || /signature error/.test(t);
   const nothingChanged = /nothing changed/.test(t) || /didn't change anything/.test(t) || /no changes/.test(t);
 
-  let chosen = CAUSE_RULES.find((r) => r.signals.some((s) => t.includes(s)));
+  const ruleText = signatureFailing && nothingChanged ? t.replaceAll("redirect", "") : t;
+  let chosen = CAUSE_RULES.find((r) => r.signals.some((s) => ruleText.includes(s)));
   if (!chosen && (signatureFailing || nothingChanged)) {
     chosen = DEFAULT_CAUSE;
   }

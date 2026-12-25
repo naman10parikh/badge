@@ -251,5 +251,10 @@ rl.on("line", (line) => {
     replyError(null, -32700, "parse error");
     return;
   }
+  // Valid JSON that is not a request object (null, a number, an array) must not reach handle().
+  if (typeof req !== "object" || req === null || Array.isArray(req)) {
+    replyError(null, -32600, "invalid request");
+    return;
+  }
   void handle(req);
 });

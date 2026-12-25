@@ -69,6 +69,8 @@ function fail(reason, detail) {
 }
 
 // ── secret gate: fail loudly, never skip (PLAN §5) ──────────────────────────────────────
+// A bad --runs is NaN, which would skip every pass below and still report PASS.
+if (!Number.isInteger(RUNS)) fail("--runs needs a whole number", "Usage: node acceptance/run.mjs [--runs N]");
 const missing = REQUIRED_SECRETS.filter((k) => !process.env[k] || /REPLACE_ME/.test(process.env[k] ?? ""));
 if (missing.length > 0) {
   fail(

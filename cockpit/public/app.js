@@ -268,7 +268,7 @@ async function loadEvals() {
 
   // the 14 golden tasks (G1-G14) — green/red from the goldens list if present, else
   // derive a simple all-pass view from golden_pass count.
-  const goldens = s.goldens || s.golden_results || null;
+  const goldens = s.golden || s.goldens || s.golden_results || null;
   html += '<div><p class="section-label">The 14 golden tasks (CI-blocking subset = G1-G7, G10, G12, G13)</p><div class="golden-grid">';
   if (Array.isArray(goldens)) {
     for (const gt of goldens) {

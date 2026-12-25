@@ -44,11 +44,18 @@ async function bootAndRunInE2B() {
       envs: {
         // Forward the Clerk acceptance secrets so the in-VM run hits the same fail-loud gate
         // as acceptance/run.mjs (S1). Only forwarded if present; never logged.
+        // Same name mapping as .github/workflows/acceptance.yml.
         ...(process.env.CLERK_TEST_PUBLISHABLE_KEY
-          ? { CLERK_TEST_PUBLISHABLE_KEY: process.env.CLERK_TEST_PUBLISHABLE_KEY }
+          ? { NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: process.env.CLERK_TEST_PUBLISHABLE_KEY }
           : {}),
         ...(process.env.CLERK_TEST_SECRET_KEY
-          ? { CLERK_TEST_SECRET_KEY: process.env.CLERK_TEST_SECRET_KEY }
+          ? { CLERK_SECRET_KEY: process.env.CLERK_TEST_SECRET_KEY }
+          : {}),
+        ...(process.env.CLERK_TEST_USER_EMAIL
+          ? { CLERK_TEST_USER_EMAIL: process.env.CLERK_TEST_USER_EMAIL }
+          : {}),
+        ...(process.env.CLERK_TEST_USER_PASSWORD
+          ? { CLERK_TEST_USER_PASSWORD: process.env.CLERK_TEST_USER_PASSWORD }
           : {}),
       },
     });
@@ -66,6 +73,7 @@ async function bootAndRunInE2B() {
     console.log(`sandbox: microVM ${sandbox.sandboxId} up. Running acceptance inside it…`);
     const result = await sandbox.commands.run(ACCEPTANCE_CMD, {
       cwd: "/workspace/badge",
+      timeoutMs: 10 * 60 * 1000, // the SDK default is 60s; match the sandbox lifetime above
       onStdout: (line) => process.stdout.write(line),
       onStderr: (line) => process.stderr.write(line),
     });

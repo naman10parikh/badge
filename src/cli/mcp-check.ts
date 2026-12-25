@@ -28,6 +28,7 @@ export interface McpCheckResult {
 }
 
 const TIMEOUT_MS = 5000;
+const MAX_REDIRECTS = 20;
 
 /** Normalize a base URL (lowercase scheme/host, no fragment) per the canonical-URI rule. */
 function canonical(url: string): URL {
@@ -136,8 +137,23 @@ async function tryFetch(url: string, init?: RequestInit): Promise<Response | nul
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
   try {
-    return await fetch(url, { ...init, signal: ctrl.signal });
-  } catch {
+    // Follow redirects by hand: each new address comes from the remote server, so it must pass
+    // the same HTTPS + SSRF gate as the first one (KP-A4).
+    let target = url;
+    let req = init;
+    for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+      const res = await fetch(target, { ...req, redirect: "manual", signal: ctrl.signal });
+      const location = res.headers.get("location");
+      if (![301, 302, 303, 307, 308].includes(res.status) || !location) return res;
+      await res.body?.cancel();
+      const next = canonical(new URL(location, target).href);
+      await assertNotInternal(next);
+      target = next.href;
+      if (res.status < 307) req = undefined; // 301/302/303 turn the POST probe into a GET, as fetch does.
+    }
+    return null;
+  } catch (err) {
+    if (err instanceof BadgeError) throw err; // a refused address is a refusal, not "offline".
     // Network error / DNS failure / timeout — the offline case. Not fatal (chaos no-network).
     return null;
   } finally {

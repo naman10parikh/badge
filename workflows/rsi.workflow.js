@@ -100,11 +100,8 @@ function flagDelta(changedIds) {
       return `- **${id}** changed → review ${src ? src.affects : "(unknown source)"}`;
     }),
   ];
-  try {
-    appendFileSync(ORG_MEMORY_PATH, lines.join("\n") + "\n");
-  } catch {
-    // best-effort.
-  }
+  // Not swallowed: a lost flag is a lost delta, so main() must report the run as an error.
+  appendFileSync(ORG_MEMORY_PATH, lines.join("\n") + "\n");
 }
 
 // ── Step 1: refresh-brain ──
@@ -128,13 +125,14 @@ async function refreshBrain() {
     checked++;
   }
   const changed = diffHashes(prev, next);
-  writeSnapshot(SNAPSHOT_PATH, next);
   if (changed.length > 0) {
     console.log(`        delta: ${changed.join(", ")} → flagging brain/ORG_MEMORY.md`);
     flagDelta(changed);
   } else {
     console.log(`        no watchlist delta (${checked} sources checked).`);
   }
+  // Saved only after the flag is written, so a failed flag is retried on the next cycle.
+  writeSnapshot(SNAPSHOT_PATH, next);
   return { changed, checked };
 }
 

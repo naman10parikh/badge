@@ -195,7 +195,12 @@ const AGENT_SIGNALS = [
  * @param task the task description.
  */
 export function route(task: string): Route {
-  const t = (task ?? "").trim().toLowerCase();
+  // OAuth/MCP discovery metadata is not SAML metadata, so drop the word there: the JTBD 7
+  // "metadata" signal must not claim an MCP task.
+  const t = (task ?? "")
+    .trim()
+    .toLowerCase()
+    .replace(/(protected[- ]resource|authorization[- ]server|client[- ]id|oauth|mcp server(?:'s)?) metadata/g, "$1");
 
   // 1. Highest-priority: an explicit JTBD signal (SAML, migration, MCP-check, audit, init, advise).
   const matched = JTBD_RULES.find((rule) => rule.signals.some((sig) => t.includes(sig)));
@@ -205,7 +210,8 @@ export function route(task: string): Route {
   //    an agent-classification question ("agent calls my MCP server") must beat the generic
   //    advise/audit catch — so if the task has agent signals AND the matched rule is the broad
   //    advise/audit/init (JTBD 1/2/6) without an MCP-check/migration/SAML signal, prefer classify.
-  const isAgent = AGENT_SIGNALS.some((s) => t.includes(s));
+  //    "llm" must start or end a word ("llms", "litellm"): "enrollment" contains it.
+  const isAgent = AGENT_SIGNALS.some((s) => (s === "llm" ? /(?<![a-z])llm|llm(?![a-z])/.test(t) : t.includes(s)));
   const matchedIsBroad = matched ? [1, 2, 6].includes(matched.jtbd) : false;
 
   if (isAgent && (!matched || matchedIsBroad)) {
