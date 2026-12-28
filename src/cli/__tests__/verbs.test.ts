@@ -176,6 +176,8 @@ describe("mcp-check — discovery dance, offline-graceful (EM JTBD-5)", () => {
   it("refuses every link-local IPv6 address, and an internal IPv4 address behind NAT64 — KP-A4 SSRF", async () => {
     await expect(mcpCheck("https://[fe94:817a::6143]/")).rejects.toThrow(/SSRF/);
     await expect(mcpCheck("https://[64:ff9b::169.254.169.254]/")).rejects.toThrow(/SSRF/);
+    await expect(mcpCheck("https://[2002:a9fe:a9fe::1]/")).rejects.toThrow(/SSRF/); // 6to4
+    await expect(mcpCheck("https://[::169.254.169.254]/")).rejects.toThrow(/SSRF/); // IPv4-compatible
   });
 
   it("refuses an internal authorization server named by the remote document (KP-A4 SSRF)", async () => {

@@ -44,12 +44,15 @@ it("mcp-check never asks an internal address, however it is written and whoever 
     (o) => `[::ffff:${o.join(".")}]`,
     (o) => `[0:0:0:0:0:FFFF:${hex(o[0] * 256 + o[1])}:${hex(o[2] * 256 + o[3])}]`,
     (o) => `[64:ff9b::${o.join(".")}]`, // NAT64, how an IPv6-only network reaches an IPv4 address
+    (o) => `[::ffff:0:${o.join(".")}]`,
+    (o) => `[::${o.join(".")}]`,
+    (o) => `[2002:${hex(o[0] * 256 + o[1])}:${hex(o[2] * 256 + o[3])}::${hex(int(65536))}]`, // 6to4
   ];
   const v6 = (first: number): string => `[${hex(first)}:${hex(int(65536))}::${hex(int(65536))}]`;
   for (let i = 0; i < 1300; i++) {
     const via = pick(["typed", "dns", "header", "redirect", "document"]); // who names the address
     const [b, c, d] = [int(256), int(256), int(256)];
-    const v4 = pick([[10, b, c, d], [172, 16 + (b % 16), c, d], [192, 168, c, d], [169, 254, c, d], [100, 64 + (b % 64), c, d], [0, b, c, d]]);
+    const v4 = pick([[10, b, c, d], [172, 16 + (b % 16), c, d], [192, 168, c, d], [169, 254, c, d], [100, 64 + (b % 64), c, d], [0, b, c, d], [192, 0, 0, d]]);
     const loopback = ["typed", "dns"].includes(via) ? [] : [pick(ways)([127, b, c, d]), "[::1]", "localhost"]; // fair only when typed
     const isPublic = int(5) === 0; // a public address must still be asked
     const host = isPublic
@@ -79,8 +82,8 @@ it("init: the app then reads the shell's key, else the file's, else a placeholde
   const forms = ["N=V", "  N = V ", 'export N="V"', "\tN='V' # note", "N: V", "N=`V`"];
   const others = ["DB=postgres://u:p@h/db?x=1", 'PEM="-----BEGIN\nab+/=\n-----END"', "HELLO=привет 🙂", "MY_CLERK_SECRET_KEY=mine", "CLERK_SECRET_KEY_OLD=old", "# CLERK_SECRET_KEY=off", "", "EMPTY=", `LONG=${"x".repeat(3000)}`, `${ROUTE}=/login`];
   for (let i = 0; i < 1000; i++) {
-    const shell = KEYS.map(() => pick([undefined, "", "  ", `key_shell${int(1e6)}`]));
-    const mine = KEYS.flatMap((n) => some(["", "x_REPLACE_ME", `key_${int(1e9)}`, `key_${int(1e9)}`], 3).map((v) => pick(forms).replace("N", n).replace("V", v)));
+    const shell = KEYS.map(() => pick([undefined, "", "  ", "x_test_...", `key_shell${int(1e6)}`]));
+    const mine = KEYS.flatMap((n) => some(["", "x_REPLACE_ME", "x_test_...", `key_${int(1e9)}`, `key_${int(1e9)}`], 3).map((v) => pick(forms).replace("N", n).replace("V", v)));
     const whole = pick(["", "\u{feff}"]) + shuffle([...mine, ...some(others, 4)]).join(pick(["\n", "\r\n"])) + pick(["", "\n"]);
     const before = int(8) === 0 ? whole.slice(0, int(whole.length)) : whole; // one in eight is cut off
     const file = before.replace("\u{feff}", "<BOM>"); // for the message
@@ -92,10 +95,29 @@ it("init: the app then reads the shell's key, else the file's, else a placeholde
     const want = Object.fromEntries(was);
     if (!want[ROUTE]) delete want[ROUTE]; // init may fill a blank route
     KEYS.forEach((n, k) => {
-      const kept = was.filter(([name, v]) => name === n && v !== "" && !v.includes("REPLACE_ME")).at(-1)?.[1];
-      want[n] = shell[k]?.trim() || kept || `${k ? "sk" : "pk"}_test_REPLACE_ME_provision_at_dashboard.clerk.com`;
+      const kept = was.filter(([name, v]) => name === n && v !== "" && !/REPLACE_ME|\.\.\./.test(v)).at(-1)?.[1];
+      want[n] = shell[k]?.replace("x_test_...", "").trim() || kept || `${k ? "sk" : "pk"}_test_REPLACE_ME_provision_at_dashboard.clerk.com`;
     });
     expect({ file, shell, app: Object.fromEntries(settings(after)) }).toMatchObject({ file, shell, app: want });
+  }
+});
+
+it("audit: a comment turns no problem off, also when the setting in it would", () => {
+  const problems: { rule: string; kind?: AuditKind; on: string[]; off: string[] }[] = [
+    { rule: "KP-B1", on: ["emailAndPassword: { enabled: true }", "socialProviders: { google: {} }"], off: ["accountLinking: { enabled: false }", "disableImplicitLinking: true", "TODO: linking is disabled", "it's autoLink: false"] },
+    { rule: "KP-H1", kind: "scim", on: ["onScimEvent: (e) => save(e.data)"], off: ["check: verifySignature(e)", "TODO: verify the hmac", "don't forget the signature"] },
+    { rule: "KP-A1", on: ["post: ['/token', (req) => issue(req.body.resource)]"], off: ["get: ['/authorize', login]", "see /authorize"] },
+    { rule: "KP-E1", kind: "mcp", on: ["protocolVersion: '2025-06-18'"], off: ["move to 2025-11-25"] },
+  ];
+  const plain = ["home: 'https://example.com/a'", "glob: 'src/**/*.ts'", "name: \"it's // mine\"", "text: `a /* b`", "ttl: 300"];
+  for (let i = 0; i < 1200; i++) {
+    const { rule, kind, on, off } = pick(problems);
+    const [note, yaml] = [pick(off), int(4) === 0];
+    const comment = yaml ? pick([`# ${note}`, `  # ${note}`]) : pick([`// ${note}`, `  // ${note}`, `/* ${note} */`, `/**\n * ${note}\n */`]);
+    const body = shuffle([...on, ...some(plain, 3)]).flatMap((line) => (int(3) === 0 ? [comment, `${line},`] : [`${line}, ${yaml || int(2) ? "" : `// ${note}`}`]));
+    const text = `export const auth = {\n${[...body, comment].join(pick(["\n", "\r\n"]))}\n};\n`;
+    disk.set(resolve("auth.ts"), text);
+    expect({ text, rules: (audit({ path: "auth.ts", kind }).data as AuditResult).findings.map((f) => f.rule) }).toMatchObject({ rules: expect.arrayContaining([rule]) });
   }
 });
 

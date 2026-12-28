@@ -63,7 +63,8 @@ const DETECTORS: Detector[] = [
     test: (t) =>
       /code_challenge_method\s*[:=]\s*["']?plain/.test(t) ||
       /pkce[^\n]*plain/.test(t) ||
-      /code_?challenge_?methods_?supported["']?\s*[:=]\s*\[[^\]]*["']plain["']/.test(t) ||
+      /code_?challenge_?methods_?supported["']?\s*[:=]\s*\[[^\]]*\bplain\b/.test(t) ||
+      /code_?challenge_?methods_?supported["']?\s*:\s*(?:-\s*["']?\w+["']?\s+)*-\s*["']?plain\b/.test(t) || // a YAML list
       /"plain"/.test(t) && /code_challenge/.test(t),
     finding: {
       severity: "high",
@@ -286,15 +287,22 @@ function readTarget(path: string): { text: string; parseWarnings: string[] } {
     if (w) parseWarnings.push(w);
     return { text: content, parseWarnings };
   }
-  // Directory: concatenate readable files (shallow + one level deep is enough for fixtures/config).
+  // Directory: concatenate readable files, at any depth: app/api/auth/[...all]/route.ts is four folders down.
   const parts: string[] = [];
-  const walk = (dir: string, depth: number): void => {
-    if (depth > 3) return;
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+  const walk = (dir: string, depth: number, inDotFolder: boolean): void => {
+    if (inDotFolder && depth > 3) return; // .next and other caches hold a lot of built text that nobody wrote by hand
+    let entries;
+    try {
+      entries = readdirSync(dir, { withFileTypes: true });
+    } catch {
+      parseWarnings.push(relative(target, dir) || path); // not inspected, so the audit cannot be called clean
+      return;
+    }
+    for (const entry of entries) {
       if (entry.name === "node_modules" || entry.name.startsWith(".git")) continue;
       const p = join(dir, entry.name);
       if (entry.isDirectory()) {
-        walk(p, depth + 1);
+        walk(p, depth + 1, inDotFolder || entry.name.startsWith("."));
       } else if (entry.isFile()) {
         try {
           const content = readFileSync(p, "utf8");
@@ -302,13 +310,21 @@ function readTarget(path: string): { text: string; parseWarnings: string[] } {
           const w = jsonParseWarning(entry.name, content);
           if (w) parseWarnings.push(w);
         } catch {
-          // unreadable file (binary/permission) — skip, not fatal.
+          parseWarnings.push(relative(target, p)); // unreadable (permission): not fatal, but not clean either
         }
       }
     }
   };
-  walk(target, 0);
+  walk(target, 0, false);
   return { text: parts.join("\n\n"), parseWarnings };
+}
+
+/** The text without its comments. Strings stay as they are, and so does the // of an address. */
+function withoutComments(text: string): string {
+  return text.replace(
+    /("(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`)|(?<![:\w])\/\/.*|\/\*[\s\S]*?\*\/|(?<!\S)#\s.*/g,
+    "$1",
+  );
 }
 
 /**
@@ -328,8 +344,10 @@ export function audit(opts: { path: string; kind?: AuditKind }): HandlerResult {
 
   const detectors = [...DETECTORS, ...(opts.kind ? KIND_DETECTORS[opts.kind] : [])];
   const findings: Finding[] = [];
+  // A setting that is commented out turns nothing off, so each problem is also looked for without the comments.
+  const code = withoutComments(text);
   for (const d of detectors) {
-    if (d.test(text, raw)) {
+    if (d.test(text, raw) || d.test(code, raw)) {
       findings.push(d.finding);
     }
   }
@@ -366,8 +384,8 @@ function renderHuman(r: AuditResult): string[] {
   }
   if (warn.length > 0) {
     lines.push(
-      `⚠ INCOMPLETE audit — could not parse ${warn.length} JSON config file(s): ${warn.join(", ")}.`,
-      "  badge audits config TEXT, not parsed JSON; an unparseable config was NOT inspected.",
+      `⚠ INCOMPLETE audit — could not read or parse ${warn.length} file(s): ${warn.join(", ")}.`,
+      "  badge audits config TEXT, not parsed JSON; a file it cannot read or parse was NOT inspected.",
       "  Fix the JSON and re-run, or audit the source file — do NOT treat this as clean.",
       "",
     );

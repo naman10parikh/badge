@@ -66,6 +66,7 @@ function isInternalIp(addr: string, allowLoopback = true): boolean {
     if (o[0] === 169 && o[1] === 254) return true; // 169.254.0.0/16 link-local + cloud metadata
     if (o[0] === 100 && o[1] >= 64 && o[1] <= 127) return true; // 100.64.0.0/10 (CGNAT, RFC 6598)
     if (o[0] === 0) return true; // 0.0.0.0/8 (this-host)
+    if (o[0] === 192 && o[1] === 0 && o[2] === 0) return true; // 192.0.0.0/24 (RFC 6890), also Oracle Cloud's metadata
     return false;
   }
   // IPv6: strip a zone id, normalize, then range-check link-local / ULA / mapped/metadata.
@@ -74,19 +75,20 @@ function isInternalIp(addr: string, allowLoopback = true): boolean {
   if (v6.startsWith("fc") || v6.startsWith("fd")) return true; // unique-local fc00::/7
   if (v6 === "::") return true; // unspecified
   if (v6.startsWith("64:ff9b:1:")) return true; // NAT64 for local networks only (RFC 8215)
-  // IPv4-mapped (::ffff:), or NAT64 (64:ff9b::, RFC 6052), which an IPv6-only network turns back into
+  const quad = (hi: string, lo: string): string =>
+    [hi, lo].map((h) => parseInt(h || "0", 16)).map((n) => `${n >> 8}.${n & 0xff}`).join(".");
+  // 6to4 (2002::/16, RFC 3056) holds the IPv4 address right after the prefix.
+  const relay = /^2002:([0-9a-f]{0,4}):([0-9a-f]{0,4})/.exec(v6);
+  if (relay) return isInternalIp(quad(relay[1], relay[2]), allowLoopback);
+  // IPv4-mapped (::ffff:), translated (::ffff:0:), compatible (::, the old form), or NAT64 (64:ff9b::,
+  // RFC 6052), which an IPv6-only network turns back into
   // the IPv4 address. Node may render the tail as dotted-quad (::ffff:169.254.169.254) OR as two
   // hextets (::ffff:a9fe:a9fe), without the zero ones after "::". Decode either and re-check the embedded v4.
-  const tail = /^(?:::ffff:|64:ff9b::)(.*)$/.exec(v6)?.[1];
+  const tail = /^(?:::ffff:(?:0:)?|64:ff9b::|::)(.*)$/.exec(v6)?.[1];
   if (tail !== undefined) {
     if (isIP(tail) === 4) return isInternalIp(tail, allowLoopback);
     const hx = /^(?:([0-9a-f]{1,4}):)?([0-9a-f]{0,4})$/.exec(tail);
-    if (hx) {
-      const hi = parseInt(hx[1] || "0", 16);
-      const lo = parseInt(hx[2] || "0", 16);
-      const dotted = `${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`;
-      return isInternalIp(dotted, allowLoopback);
-    }
+    if (hx) return isInternalIp(quad(hx[1], hx[2]), allowLoopback);
   }
   return false;
 }
