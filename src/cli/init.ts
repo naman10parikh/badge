@@ -74,15 +74,18 @@ function pinClerkDependency(target: string): { pinned: string; previous: string 
 
 const CLERK_KEYS = ["NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY", "CLERK_SECRET_KEY"];
 
-/** Matches every line of an env file that sets `name`; group 1 is the raw value. */
+/**
+ * Matches every line of an env file that sets `name`; group 1 is the raw value. It must match all that
+ * Next.js reads (dotenv): a byte order mark or other space may come first, and `NAME: value` counts too.
+ */
 function envLines(name: string): RegExp {
-  return new RegExp(`^[ \\t]*(?:export[ \\t]+)?${name}[ \\t]*=(.*)$`, "gm");
+  return new RegExp(`^[^\\S\\r\\n]*(?:export[^\\S\\r\\n]+)?${name}(?:[^\\S\\r\\n]*=|:(?=\\s|$))(.*)$`, "gm");
 }
 
-/** The last non-blank raw value of `name` in an env file, or "" when it is absent or blank. */
+/** The last raw value of `name` in an env file that is not blank or a placeholder, or "" when there is none. */
 function envValue(text: string, name: string): string {
   const values = [...text.matchAll(envLines(name))].map((m) => m[1].trim());
-  return values.filter((v) => !/^(["']?)\1\s*(?:#.*)?$/.test(v)).at(-1) ?? "";
+  return values.filter((v) => !/^(["'`]?)\1\s*(?:#.*)?$/.test(v) && !v.includes("REPLACE_ME")).at(-1) ?? "";
 }
 
 /** Resolve one Clerk key: the shell, then the target's .env.local, then a placeholder (never hard-code a real key). */
@@ -90,7 +93,7 @@ function resolveClerkKey(name: string, existing: string, placeholder: string): {
   const shell = process.env[name]?.trim();
   if (shell) return { value: shell, source: "taken from the environment" };
   const kept = envValue(existing, name);
-  if (kept && !kept.includes("REPLACE_ME")) return { value: kept, source: "kept from .env.local" };
+  if (kept) return { value: kept, source: "kept from .env.local" };
   return { value: placeholder, source: "a placeholder" };
 }
 
@@ -103,9 +106,10 @@ function mergeEnvLocal(existing: string, scaffold: string): string {
     const m = /^([A-Z_]+)=(.*)$/.exec(line);
     if (!m) continue;
     const [, name, value] = m;
-    const current = envValue(existing, name);
-    // A route the user already set is theirs; only the two resolved keys may change a set value.
-    if (current && (current === value || !CLERK_KEYS.includes(name))) continue;
+    // A route the user already set is theirs; only the two resolved keys may change a set value. The app
+    // reads the last line that sets a key, so that is the line that must hold it.
+    const last = [...existing.matchAll(envLines(name))].at(-1)?.[1].trim();
+    if (CLERK_KEYS.includes(name) ? last === value : envValue(existing, name)) continue;
     if (envLines(name).test(merged)) merged = merged.replace(envLines(name), () => line);
     else missing.push(line);
   }

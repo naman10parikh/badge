@@ -256,5 +256,8 @@ rl.on("line", (line) => {
     replyError(null, -32600, "invalid request");
     return;
   }
-  void handle(req);
+  // A message without an id is a notification: it gets no answer, whatever its method, and none changes anything here.
+  if (req.id === undefined) return;
+  // A name, uri or method that is not text must not end the process either.
+  handle(req).catch(() => replyError(req.id, -32600, "invalid request"));
 });

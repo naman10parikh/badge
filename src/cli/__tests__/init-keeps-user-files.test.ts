@@ -49,6 +49,18 @@ describe("init: an app that already has files", () => {
     expect(env).not.toContain("pk_old");
   });
 
+  it.each([
+    ["a byte order mark before it", `\u{feff}${SK}=sk_mine\n`],
+    ["a colon after its name", `${SK}: sk_mine\n`],
+    ["a blank line for it further down", `${SK}=sk_mine\n${SK}=\n`],
+    ["a placeholder for it further down", `${SK}=sk_mine\n${SK}=sk_test_REPLACE_ME\n`],
+  ])("keeps a key that has %s: no later line hides it", (_, mine) => {
+    writeFileSync(join(target, ".env.local"), mine);
+    expect(init().notes.join(" ")).toContain(`${SK} is kept from .env.local`);
+    // The app reads the last line that sets a name.
+    expect(read(".env.local").split("\n").filter((l) => l.includes(SK)).at(-1)).toMatch(/sk_mine$/);
+  });
+
   it("never writes a blank key, and names the source of each key", () => {
     vi.stubEnv(PK, "pk_shell");
     const notes = init().notes.join(" ");

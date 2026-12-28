@@ -70,18 +70,20 @@ function isInternalIp(addr: string, allowLoopback = true): boolean {
   }
   // IPv6: strip a zone id, normalize, then range-check link-local / ULA / mapped/metadata.
   const v6 = a.replace(/%.*$/, "");
-  if (v6.startsWith("fe80:")) return true; // link-local
+  if (/^fe[89ab][0-9a-f]:/.test(v6)) return true; // link-local fe80::/10
   if (v6.startsWith("fc") || v6.startsWith("fd")) return true; // unique-local fc00::/7
   if (v6 === "::") return true; // unspecified
-  // IPv4-mapped — Node may render the tail as dotted-quad (::ffff:169.254.169.254) OR as
-  // two hextets (::ffff:a9fe:a9fe). Decode either and re-check the embedded v4.
-  if (v6.startsWith("::ffff:")) {
-    const tail = v6.slice("::ffff:".length);
+  if (v6.startsWith("64:ff9b:1:")) return true; // NAT64 for local networks only (RFC 8215)
+  // IPv4-mapped (::ffff:), or NAT64 (64:ff9b::, RFC 6052), which an IPv6-only network turns back into
+  // the IPv4 address. Node may render the tail as dotted-quad (::ffff:169.254.169.254) OR as two
+  // hextets (::ffff:a9fe:a9fe), without the zero ones after "::". Decode either and re-check the embedded v4.
+  const tail = /^(?:::ffff:|64:ff9b::)(.*)$/.exec(v6)?.[1];
+  if (tail !== undefined) {
     if (isIP(tail) === 4) return isInternalIp(tail, allowLoopback);
-    const hx = /^([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(tail);
+    const hx = /^(?:([0-9a-f]{1,4}):)?([0-9a-f]{0,4})$/.exec(tail);
     if (hx) {
-      const hi = parseInt(hx[1], 16);
-      const lo = parseInt(hx[2], 16);
+      const hi = parseInt(hx[1] || "0", 16);
+      const lo = parseInt(hx[2] || "0", 16);
       const dotted = `${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`;
       return isInternalIp(dotted, allowLoopback);
     }

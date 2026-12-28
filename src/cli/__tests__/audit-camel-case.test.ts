@@ -42,3 +42,16 @@ describe("audit: camelCase OAuth names", () => {
     expect(rules(text)).toEqual([]);
   });
 });
+
+describe("audit: single quotes, the usual style in TypeScript (KP-A2)", () => {
+  it.each([
+    "export const metadata = { code_challenge_methods_supported: ['plain', 'S256'] };\n",
+    "const claims = verify(token, key, { algorithms: ['RS256', 'none'] });\n",
+  ])("flags %s", (text) => {
+    expect(rules(text)).toContain("KP-A2");
+  });
+
+  it("stays quiet on the safe values", () => {
+    expect(rules("const a = { code_challenge_methods_supported: ['S256'] };\nverify(t, k, { algorithms: ['RS256'] });\n")).toEqual([]);
+  });
+});
