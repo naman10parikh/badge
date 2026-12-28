@@ -13,8 +13,12 @@ function esc(s) {
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
 }
+
+/** The only addresses a brain file may link to: web, mail, or a place in this app. */
+const SAFE_LINK = /^(?:https?:\/\/|mailto:|[/#])/i;
 
 // ---------------------------------------------------------- markdown ---
 // A deliberately small markdown→HTML renderer (zero-dep contract — no marked/remark).
@@ -32,8 +36,10 @@ function renderMarkdown(md) {
     s = s.replace(/`([^`]+)`/g, (_, c) => `<code>${c}</code>`);
     s = s.replace(/\*\*([^*]+)\*\*/g, (_, c) => `<strong>${c}</strong>`);
     s = s.replace(/\*([^*]+)\*/g, (_, c) => `<em>${c}</em>`);
-    // [text](url) → link (open in new tab, rel-safe). URLs are escaped above.
-    s = s.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_, txt, url) => `<a href="${url}" target="_blank" rel="noopener noreferrer">${txt}</a>`);
+    // [text](url) → link (open in new tab, rel-safe). URLs are escaped above. A javascript: address would run as
+    // code, so a link to anything but SAFE_LINK stays the text it was written as.
+    s = s.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (all, txt, url) =>
+      SAFE_LINK.test(url) ? `<a href="${url}" target="_blank" rel="noopener noreferrer">${txt}</a>` : all);
     return s;
   };
 
@@ -252,16 +258,16 @@ async function loadEvals() {
 
   let html = '<div class="eval-cards">';
   html += card("Gate", `${passDot} ${s.pass ? "GREEN" : "RED"}`, `mode: ${esc(s.mode || "?")}`);
-  html += card("Golden tasks", `${g.golden_pass ?? "?"}/${g.golden_required ?? "?"}`, `${g.golden_fail ?? 0} failing`);
-  html += card("Macro-F1", (f1.macro_f1 ?? "—").toString(), `gate ≥ ${g.f1_threshold ?? 0.8} · acc ${f1.accuracy ?? "—"}`);
-  html += card("Labeled rows", (f1.rows ?? "—").toString(), "hand-labeled P1–P4/plane1");
+  html += card("Golden tasks", esc(`${g.golden_pass ?? "?"}/${g.golden_required ?? "?"}`), `${g.golden_fail ?? 0} failing`);
+  html += card("Macro-F1", esc(f1.macro_f1 ?? "—"), `gate ≥ ${g.f1_threshold ?? 0.8} · acc ${f1.accuracy ?? "—"}`);
+  html += card("Labeled rows", esc(f1.rows ?? "—"), "hand-labeled P1–P4/plane1");
   html += "</div>";
 
   // per-class F1
   if (f1.per_class) {
     html += '<div><p class="section-label">Per-class F1 (no self-grading — graded vs Resolution text)</p><div class="per-class">';
     for (const [k, v] of Object.entries(f1.per_class)) {
-      html += `<div class="pc"><span class="pcl">${esc(k)}</span> <span class="pcv">f1 ${v.f1} · p ${v.precision} · r ${v.recall}</span></div>`;
+      html += `<div class="pc"><span class="pcl">${esc(k)}</span> <span class="pcv">${esc(`f1 ${v.f1} · p ${v.precision} · r ${v.recall}`)}</span></div>`;
     }
     html += "</div></div>";
   }
@@ -288,6 +294,7 @@ async function loadEvals() {
   body.innerHTML = html;
 }
 
+/** `big` is HTML (the gate shows a coloured dot), so the caller escapes what it puts there. */
 function card(label, big, sub) {
   return `<div class="eval-card"><div class="label">${esc(label)}</div><div class="big">${big}</div><div class="sub">${esc(sub)}</div></div>`;
 }
