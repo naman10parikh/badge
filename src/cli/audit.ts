@@ -47,12 +47,23 @@ interface Detector {
   finding: Finding;
 }
 
+// KP-B1: a setting about linking accounts, such as autoLink, accountLinking or link_accounts. Only such a
+// setting can close the finding: magicLink, linkedIn, allowUnlinkingAll and disableSignUp say nothing about it.
+const LINKING = "(?:(?:auto|account|implicit|identity)[\\s_-]?link|(?<!un|deep[_-]?)link(?:ing|[\\s_-]?(?:accounts?|on[\\s_-]?email)))[a-z_]*";
+const LINKING_OFF = [
+  // accountLinking: false · "autoLink": "disabled" · accountLinking: { enabled: false }
+  new RegExp(`(?<!disabl[a-z_-]*)${LINKING}["']?\\s*[:=]\\s*(?:\\{[^{}]*\\benabled["']?\\s*[:=]\\s*)?["']?(?:false|disabled)`),
+  // disableAutoLinking: true · autoLinkDisabled: true · "linking is disabled", but not disableAutoLinking: false
+  new RegExp(`(?:disabl[a-z\\s_-]*${LINKING}|${LINKING}(?:[\\s-][a-z\\s-]*|["']?\\s*[:=][\\s"'{]*)?disabled)\\b(?!["']?\\s*[:=]\\s*["']?false)`),
+];
+
 const DETECTORS: Detector[] = [
   // KP-A2 — `plain` PKCE accepted / advertised (RFC 9700 §2.1.1 forbids plain).
   {
     test: (t) =>
       /code_challenge_method\s*[:=]\s*["']?plain/.test(t) ||
       /pkce[^\n]*plain/.test(t) ||
+      /code_?challenge_?methods_?supported["']?\s*[:=]\s*\[[^\]]*["']plain["']/.test(t) ||
       /"plain"/.test(t) && /code_challenge/.test(t),
     finding: {
       severity: "high",
@@ -67,6 +78,7 @@ const DETECTORS: Detector[] = [
     test: (t) =>
       /alg["']?\s*[:=]\s*["']?none/.test(t) ||
       /id_token_signing_alg[^\n]*none/.test(t) ||
+      /algorithms["']?\s*[:=]\s*\[[^\]]*["']none["']/.test(t) || // what a JWT library is told to accept
       /signing_alg_values_supported[^\]]*none/.test(t),
     finding: {
       severity: "high",
@@ -109,7 +121,7 @@ const DETECTORS: Detector[] = [
   // KP-A1 — RFC 8707: resource only at /token, not /authorize (audience-binding hole).
   {
     test: (t) =>
-      (/resource/.test(t) && /\/token/.test(t) && !/\/authorize/.test(t)) ||
+      (/resource/.test(t) && /\/token/.test(t) && !/\/authorize\b/.test(t)) || // "/authorized-apps" is not /authorize.
       /better-auth\/oauth-provider[^\n]*1\.[0-6]\./.test(t) ||
       /oauth-provider["']?\s*[:=]?\s*["']?\^?1\.6\./.test(t),
     finding: {
@@ -126,11 +138,7 @@ const DETECTORS: Detector[] = [
   {
     test: (t) => {
       // Closed if linking is explicitly false (`autolink...": false`) or described as disabled.
-      const linkingDisabled =
-        /auto.?link[a-z]*["']?\s*[:=]\s*(false|"false")/.test(t) ||
-        /(?<!magic[_-]?)link(?!edin)[a-z]*["']?\s*[:=]\s*(false|"false")/.test(t) ||
-        /link[a-z\s-]*disabl/.test(t) ||
-        /disabl[a-z\s-]*link/.test(t);
+      const linkingDisabled = LINKING_OFF.some((re) => re.test(t));
       // An explicit `true` wins: another link setting, or another file in the folder, does not close it.
       // `disableAutoLinking: true` is not such a `true`.
       const linkingEnabled =
@@ -139,7 +147,7 @@ const DETECTORS: Detector[] = [
       return (
         /auto.?link/.test(t) ||
         (/email.?match/.test(t) && /link/.test(t)) ||
-        (/emailandpassword/.test(t) && /(oauth|social|google|github)/.test(t) && !/disabl/.test(t))
+        (/emailandpassword/.test(t) && /(oauth|social|google|github)/.test(t))
       );
     },
     finding: {
@@ -180,7 +188,7 @@ const KIND_DETECTORS: Record<AuditKind, Detector[]> = {
     {
       // KP-H1 — unsigned SCIM events processed.
       test: (t) => /scim/.test(t) && // "assign", "design" and "sign-in" are not a signature check.
-        !/signature|verify|hmac|(?<!as|de|re)sign(?:ed|ing)(?![\s_-]?in)|\bsign\b(?![\s_-]?(?:in|up|out|on)\b)/.test(t),
+        !/signature|verify(?![\s_-]?(?:e-?mail|password|phone|otp))|hmac|(?<!as|de|re)sign(?:ed|ing)(?![\s_-]?in)|\bsign\b(?![\s_-]?(?:in|up|out|on)\b)/.test(t),
       finding: {
         severity: "high",
         rule: "KP-H1",

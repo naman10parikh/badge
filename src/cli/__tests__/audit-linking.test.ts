@@ -28,6 +28,10 @@ describe("audit: account linking (KP-B1)", () => {
     "export const auth = { autoLink: true, magicLink: false };\n",
     "export const auth = { emailAndPassword: { on: true }, social: { google: {} }, magicLink: false };\n",
     "export const auth = { emailAndPassword: { on: true }, social: { google: {}, linkedIn: false } };\n",
+    "export const auth = { emailAndPassword: { on: true, disableSignUp: false }, social: { google: {} } };\n",
+    "export const auth = { emailAndPassword: { on: true }, social: { google: {} }, deepLink: false };\n",
+    "export const auth = { emailAndPassword: { on: true }, social: { google: {} }, disableImplicitLinking: false };\n",
+    "export const auth = { emailAndPassword: { on: true }, social: { google: {} }, accountLinking: { enabled: true, allowUnlinkingAll: false } };\n",
   ])("flags open linking next to an unrelated setting that is off: %s", (text) => {
     expect(rules(text)).toContain("KP-B1");
   });
@@ -36,6 +40,7 @@ describe("audit: account linking (KP-B1)", () => {
     "export const auth = { autoLink: false, magicLink: true };\n",
     "export const auth = { disableAutoLinking: true };\n",
     "export const auth = { autoLinkDisabled: true };\n",
+    "export const auth = { emailAndPassword: { on: true }, social: { google: {} }, accountLinking: { enabled: false } };\n",
   ])("stays quiet when auto-linking is off: %s", (text) => {
     expect(rules(text)).not.toContain("KP-B1");
   });

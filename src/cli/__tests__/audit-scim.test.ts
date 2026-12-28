@@ -27,6 +27,7 @@ describe("audit --scim: unsigned events (KP-H1)", () => {
   it.each([
     "export const onScimEvent = (e, user) => save(Object.assign(user, e.data));\n",
     "// after sign-in, the user is assigned a role\nexport const onScimEvent = (e) => save(e.data);\n",
+    "export const onScimEvent = (e) => save(e.data);\nexport const onSignUp = (u) => verifyEmail(u);\n",
   ])("flags a handler with no signature check: %s", (text) => {
     expect(rules(text)).toContain("KP-H1");
   });
