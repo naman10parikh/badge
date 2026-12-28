@@ -16,7 +16,6 @@
 import { readFileSync, existsSync } from "node:fs";
 import { dirname, join, basename } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createInterface } from "node:readline";
 import { classify } from "../cli/classify.js";
 import { advise } from "../cli/advise.js";
 import { audit, type AuditKind } from "../cli/audit.js";
@@ -240,8 +239,7 @@ async function handle(req: JsonRpcRequest): Promise<void> {
 
 // ── stdio loop ──────────────────────────────────────────────────────────────
 // Line-delimited JSON-RPC: one request per line in, one response per line out.
-const rl = createInterface({ input: process.stdin, terminal: false });
-rl.on("line", (line) => {
+const onLine = (line: string): void => {
   const trimmed = line.trim();
   if (!trimmed) return;
   let req: JsonRpcRequest;
@@ -260,4 +258,13 @@ rl.on("line", (line) => {
   if (req.id === undefined) return;
   // A name, uri or method that is not text must not end the process either.
   handle(req).catch(() => replyError(req.id, -32600, "invalid request"));
+};
+// Not node:readline: it also ends a line at U+2028 and U+2029, which JSON allows inside a text.
+let rest = "";
+process.stdin.setEncoding("utf8");
+process.stdin.on("data", (chunk: string) => {
+  const lines = (rest + chunk).split("\n");
+  rest = lines.pop() ?? "";
+  lines.forEach(onLine);
 });
+process.stdin.on("end", () => onLine(rest));
