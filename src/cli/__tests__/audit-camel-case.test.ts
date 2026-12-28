@@ -43,6 +43,22 @@ describe("audit: camelCase OAuth names", () => {
   });
 });
 
+describe("audit: the list of PKCE methods in YAML (KP-A2)", () => {
+  const list = (...lines: string[]): string => ["code_challenge_methods_supported:", ...lines, "issuer: https://id.example.com", ""].join("\n");
+
+  it.each([
+    ["on its own line", list("  - S256", "  - plain")],
+    ["as the only item", list("- 'plain'")],
+    ["between brackets, without quotes", "code_challenge_methods_supported: [S256, plain]\n"],
+  ])("flags the unsafe method %s", (_, text) => {
+    expect(rules(text)).toContain("KP-A2");
+  });
+
+  it("stays quiet when the word belongs to another list", () => {
+    expect(rules(list("  - S256") + "formats:\n  - plain\n")).toEqual([]);
+  });
+});
+
 describe("audit: single quotes, the usual style in TypeScript (KP-A2)", () => {
   it.each([
     "export const metadata = { code_challenge_methods_supported: ['plain', 'S256'] };\n",

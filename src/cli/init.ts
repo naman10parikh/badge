@@ -82,16 +82,25 @@ function envLines(name: string): RegExp {
   return new RegExp(`^[^\\S\\r\\n]*(?:export[^\\S\\r\\n]+)?${name}(?:[^\\S\\r\\n]*=|:(?=\\s|$))(.*)$`, "gm");
 }
 
+/** True for a value that only shows where a key goes: init's own, or one with dots, as in .env.example. */
+const isPlaceholder = (value: string): boolean => /REPLACE_ME|\.\.\.|…/.test(value);
+
 /** The last raw value of `name` in an env file that is not blank or a placeholder, or "" when there is none. */
 function envValue(text: string, name: string): string {
   const values = [...text.matchAll(envLines(name))].map((m) => m[1].trim());
-  return values.filter((v) => !/^(["'`]?)\1\s*(?:#.*)?$/.test(v) && !v.includes("REPLACE_ME")).at(-1) ?? "";
+  return values.filter((v) => !/^(["'`]?)\1\s*(?:#.*)?$/.test(v) && !isPlaceholder(v.replace(/\s#.*$/, ""))).at(-1) ?? "";
 }
 
 /** Resolve one Clerk key: the shell, then the target's .env.local, then a placeholder (never hard-code a real key). */
 function resolveClerkKey(name: string, existing: string, placeholder: string): { value: string; source: string } {
   const shell = process.env[name]?.trim();
-  if (shell) return { value: shell, source: "taken from the environment" };
+  if (shell && !isPlaceholder(shell)) {
+    // In an env file a # cuts the value off, a quote is dropped and a line break starts another setting.
+    if (/[\s#"'`\\]/.test(shell)) {
+      throw new BadgeError(`${name} in your shell holds a space, a quote, a # or a backslash, which no Clerk key has. Nothing was written. Set it to the key alone, or unset it.`);
+    }
+    return { value: shell, source: "taken from the environment" };
+  }
   const kept = envValue(existing, name);
   if (kept) return { value: kept, source: "kept from .env.local" };
   return { value: placeholder, source: "a placeholder" };
@@ -139,6 +148,10 @@ function scaffoldClerk(target: string): InitResult {
   }
   const envPath = join(target, ".env.local");
   const existingEnv = existsSync(envPath) ? readFileSync(envPath, "utf8") : "";
+  // init writes the whole file back as UTF-8, so text that is not UTF-8 would be lost.
+  if (/[\0\u{fffd}]/u.test(existingEnv)) {
+    throw new BadgeError(`${envPath} is not saved as UTF-8, so its values cannot be read safely. Nothing was written. Save it as UTF-8 and run init again.`);
+  }
   const pk = resolveClerkKey(CLERK_KEYS[0], existingEnv, "pk_test_REPLACE_ME_provision_at_dashboard.clerk.com");
   const sk = resolveClerkKey(CLERK_KEYS[1], existingEnv, "sk_test_REPLACE_ME_provision_at_dashboard.clerk.com");
   const files: TemplateFile[] = clerkTemplate({ publishableKey: pk.value, secretKey: sk.value });

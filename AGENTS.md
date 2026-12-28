@@ -52,7 +52,7 @@ root `.mcp.json` wires exactly that command; `.mcp.dev.json` runs the local buil
 
 - `badge_classify({ task }) → { plane, problem: "P1|P2|P3|P4", default_tool, alternatives, rationale, cites }`
 - `badge_advise({ useCase, mau?, enterprise? }) → { recommendation, breakpoints, checklist, reliability_note }`
-- `badge_audit({ path, kind?: "mcp|scim|agent|saml" }) → { clean, findings:[{ severity, rule, cve?, detected, fix }], parseWarnings? }`. `path` must be inside the folder the server was started in. `parseWarnings` lists JSON files that did not parse; the audit is then incomplete.
+- `badge_audit({ path, kind?: "mcp|scim|agent|saml" }) → { clean, findings:[{ severity, rule, cve?, detected, fix }], parseWarnings? }`. `path` must be inside the folder the server was started in. `parseWarnings` lists JSON files that did not parse, and files and folders that could not be read; the audit is then incomplete.
 - `badge_saml_triage({ symptom }) → { steps, most_likely_cause, fix }`
 - `badge_migrate({ from, to }) → { plan, casualties, window }`
 - `badge_mcp_check({ url }) → { reachable, discovered, registration, pkce_method, audience_bound, gaps, next }`
@@ -99,7 +99,7 @@ is two revisions behind — KP-E1/E2).
 - **Don't compute an agent's authority as the union** of agent+user perms. badge enforces the intersection.
 - **Don't expect a hosted endpoint.** For C1 badge's MCP server is **stdio-local** and the CLI is a local bin
   (`node bin/badge …`); discovery against external MCP servers is plain HTTP `fetch` (no browser needed).
-- **Don't read exit code 0 from `badge audit` as safe.** It exits 0 even with findings, so check `clean`. A folder audit skips `node_modules`, names that start with `.git`, and anything more than three subfolders down, and it does not say so. Audit deep folders by name.
+- **Don't read exit code 0 from `badge audit` as safe.** It exits 0 even with findings, so check `clean`. A folder audit skips `node_modules`, links, names that start with `.git`, and what is more than three folders down inside a folder whose name starts with a dot, and it does not say so. Audit those by name.
 - **Don't treat a missing-document gap from `mcp-check` as final.** For the protected-resource document it uses the address in the `WWW-Authenticate` header, or the two standard addresses when the header names none. For the authorization-server document it tries one fixed address and does not read OpenID Connect discovery, so a document published elsewhere is still reported as not reachable.
 - **Don't run `badge init --provider clerk` over uncommitted work.** It replaces `middleware.ts`, `app/layout.tsx`, `app/page.tsx` and the sign-in and dashboard pages without asking, and keeps each different old file next to the new one as `<file>.badge-bak`. It adds its settings to `.env.local` and keeps your other values. It also edits `package.json` to pin `@clerk/nextjs`. Without `--target` it writes to the current folder.
 - **Don't ask badge to roll its own OAuth/OIDC/SAML provider** (OP O8). It scaffolds/audits a real AS; it never

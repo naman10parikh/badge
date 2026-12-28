@@ -69,6 +69,31 @@ describe("init: an app that already has files", () => {
     expect(notes).toContain(`${SK} is a placeholder`);
   });
 
+  it("takes a value from .env.example, such as sk_test_..., for a placeholder", () => {
+    vi.stubEnv(PK, "pk_test_...");
+    writeFileSync(join(target, ".env.local"), `${SK}=sk_test_...\n`);
+    const notes = init().notes.join(" ");
+    expect(notes).toContain(`${PK} is a placeholder, ${SK} is a placeholder`);
+    expect(read(".env.local")).not.toContain("_test_...");
+  });
+
+  it.each(["sk_mine#1", '"sk_mine"', "sk_mine\nADMIN=1", "sk mine"])("refuses the shell key %j, which the app would read as something else", (value) => {
+    vi.stubEnv(SK, value);
+    writeFileSync(join(target, ".env.local"), "OTHER=1\n");
+    expect(init).toThrow(/CLERK_SECRET_KEY in your shell .* Nothing was written/);
+    expect(read(".env.local")).toBe("OTHER=1\n");
+    expect(existsSync(join(target, "package.json"))).toBe(false);
+  });
+
+  it.each([
+    ["UTF-16", Buffer.from(`${SK}=sk_mine\n`, "utf16le")],
+    ["Latin-1", Buffer.from("DB_PASSWORD=caf\xe9\n", "latin1")],
+  ])("leaves a %s .env.local as it is and says so", (_, bytes) => {
+    writeFileSync(join(target, ".env.local"), bytes);
+    expect(init).toThrow(/not saved as UTF-8.*Nothing was written/);
+    expect(readFileSync(join(target, ".env.local")).equals(bytes)).toBe(true);
+  });
+
   it("keeps a copy of each file it replaces, and never writes over an older copy", () => {
     writeFileSync(join(target, "middleware.ts"), "// first\n");
     expect(init().notes.join(" ")).toContain("middleware.ts.badge-bak");
