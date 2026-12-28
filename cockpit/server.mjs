@@ -236,24 +236,21 @@ async function serveStatic(req, res, urlPath) {
 // The Host header values this server will answer. DNS-rebinding defense: a malicious page
 // that rebinds an attacker domain to 127.0.0.1 sends a foreign Host header — reject it so a
 // browser tab cannot reach these execute-a-verb / brain-file routes (council MAJOR #3).
-const ALLOWED_HOSTS = new Set([
-  `127.0.0.1:${PORT}`,
-  `localhost:${PORT}`,
-  "127.0.0.1",
-  "localhost",
-]);
+const LOCAL_HOST = /^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/i;
+
+/**
+ * True when a page of another website sent the request: the browser then names that page in Origin or
+ * Sec-Fetch-Site. It could not read the answer, but every /api/ask or /api/search would still start a
+ * process here. curl and scripts send neither header.
+ */
+function isCrossSite(req) {
+  const { host, origin, "sec-fetch-site": site = "none" } = req.headers;
+  return (origin !== undefined && origin !== `http://${host}`) || (site !== "same-origin" && site !== "none");
+}
 
 const server = createServer(async (req, res) => {
-  // Only GET is served — the cockpit is read-only + execute-a-known-verb; no mutations.
-  // Enforce it (council first-user MINOR): a non-GET method gets 405, matching the contract.
-  if (req.method !== "GET" && req.method !== "HEAD") {
-    res.writeHead(405, { "content-type": "application/json; charset=utf-8", allow: "GET, HEAD" });
-    res.end(JSON.stringify({ ok: false, error: "method not allowed — cockpit serves GET only" }));
-    return;
-  }
   // DNS-rebinding / Host-header guard (council MAJOR #3): reject any Host we did not bind to.
-  const hostHeader = (req.headers.host || "").toLowerCase();
-  if (!ALLOWED_HOSTS.has(hostHeader)) {
+  if (!LOCAL_HOST.test(req.headers.host ?? "")) {
     res.writeHead(403, { "content-type": "application/json; charset=utf-8" });
     res.end(JSON.stringify({ ok: false, error: "forbidden host — cockpit is 127.0.0.1-only" }));
     return;
@@ -266,6 +263,18 @@ const server = createServer(async (req, res) => {
     return sendJson(res, 400, { ok: false, error: "bad request path" });
   }
   const path = url.pathname;
+  const readOnly = req.method === "GET" || req.method === "HEAD";
+  // A link on another website may open the page itself, nothing more.
+  if ((!readOnly || path.startsWith("/api/")) && isCrossSite(req)) {
+    return sendJson(res, 403, { ok: false, error: "forbidden: the request came from another website" });
+  }
+  // Only GET is served — the cockpit is read-only + execute-a-known-verb; no mutations.
+  // Enforce it (council first-user MINOR): a non-GET method gets 405, matching the contract.
+  if (!readOnly) {
+    res.writeHead(405, { "content-type": "application/json; charset=utf-8", allow: "GET, HEAD" });
+    res.end(JSON.stringify({ ok: false, error: "method not allowed — cockpit serves GET only" }));
+    return;
+  }
 
   try {
     // --- API: list the brain files (basenames + titles) for the Brain-browser nav.
