@@ -50,6 +50,12 @@ describe("badge-mcp invalid requests", () => {
     expect(replies.find((r) => r.id === 2)?.result).toBeTruthy();
   });
 
+  it("answers a request whose text holds a line separator, as it is", () => {
+    const name = ["one", "two", "three"].join(String.fromCharCode(0x2028, 0x2029));
+    const replies = send(JSON.stringify({ jsonrpc: "2.0", id: 14, method: "tools/call", params: { name } }));
+    expect(replies.map((r) => r.id).sort()).toEqual([14, 2]);
+  });
+
   it("gives a message without an id no answer, whatever its method", () => {
     const replies = send(
       '{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":1}}',
