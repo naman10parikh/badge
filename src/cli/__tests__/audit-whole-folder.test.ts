@@ -54,6 +54,40 @@ it.skipIf(process.getuid?.() === 0)("names a file and a folder it could not read
   expect(r.parseWarnings).toEqual(expect.arrayContaining(["auth.ts", "private"]));
 });
 
+it("reads a folder whose name starts with a dot, wherever it stands", () => {
+  const plain = 'export const GET = () => Response.json({ code_challenge_methods_supported: ["plain"] });\n';
+  for (const at of ["public/.well-known/openid-configuration", "src/app/.well-known/oauth-authorization-server/route.ts", "apps/web/app/.well-known/oauth-authorization-server/route.ts"]) {
+    put(at, plain);
+    expect({ at, clean: run().clean }).toEqual({ at, clean: false });
+    rmSync(join(dir, at));
+  }
+});
+
+it("what is commented out, only written about, or set in another app closes no problem", () => {
+  const off = "export const auth = { accountLinking: { enabled: false } };\n";
+  const cases: [string, Record<string, string>][] = [
+    ["a YAML comment without a space", { "auth.yaml": "emailAndPassword: true\ngoogle: true\n#accountLinking: false\n" }],
+    ["a line of .env", { "auth.ts": PROBLEM, ".env": "#ACCOUNT_LINKING=false\n" }],
+    ["an HTML comment", { "auth.ts": PROBLEM, "index.html": "<!-- accountLinking: false -->\n" }],
+    ["a stray backtick in another file", { "a.ts": "const tick = /`/;\n", "auth.ts": `${PROBLEM}// accountLinking: false\n`, "z.ts": "const tick = /`/;\n" }],
+    ["a README", { "auth.ts": PROBLEM, "README.md": "TODO: set accountLinking: false\n" }],
+    ["a safe app next door", { "apps/web/package.json": "{}", "apps/web/auth.ts": PROBLEM, "apps/admin/package.json": "{}", "apps/admin/auth.ts": off }],
+  ];
+  cases.forEach(([what, files], i) => {
+    for (const [name, text] of Object.entries(files)) put(`case${i}/${name}`, text);
+    expect({ what, clean: run(`case${i}`).clean }).toEqual({ what, clean: false });
+  });
+  put("safe/auth.ts", PROBLEM);
+  put("safe/options.ts", off);
+  expect(run("safe").clean).toBe(true);
+});
+
+it("--scim: a payment route that verifies its webhooks says nothing about SCIM", () => {
+  put("scim.ts", "export const onScimEvent = (e) => save(e.data);\n");
+  put("stripe.ts", "export const POST = (r) => verifySignature(r);\n");
+  expect((audit({ path: ".", kind: "scim" }).data as AuditResult).findings.map((f) => f.rule)).toEqual(["KP-H1"]);
+});
+
 it("still leaves out node_modules and the deep files of a cache", () => {
   put("node_modules/x/auth.ts", PROBLEM);
   put(".next/server/app/api/auth/route.js", PROBLEM);
