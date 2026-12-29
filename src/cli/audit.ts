@@ -44,6 +44,8 @@ export interface AuditResult {
 // checks so audit stays offline + key-free (Q7). Order: most-severe class first.
 interface Detector {
   test: (text: string, raw: string) => boolean;
+  /** Read only the files that name this: a payment route that verifies its webhooks says nothing about SCIM. */
+  near?: RegExp;
   finding: Finding;
 }
 
@@ -188,6 +190,7 @@ const KIND_DETECTORS: Record<AuditKind, Detector[]> = {
   scim: [
     {
       // KP-H1 — unsigned SCIM events processed.
+      near: /scim/i,
       test: (t) => /scim/.test(t) && // "assign", "design" and "sign-in" are not a signature check.
         !/signature|verify(?![\s_-]?(?:e-?mail|password|phone|otp))|hmac|(?<!as|de|re)sign(?:ed|ing)(?![\s_-]?in)|\bsign\b(?![\s_-]?(?:in|up|out|on)\b)/.test(t),
       finding: {
@@ -245,6 +248,11 @@ const KIND_DETECTORS: Record<AuditKind, Detector[]> = {
   ],
 };
 
+/** Other people's code, and built text that nobody wrote by hand. A dot alone is no sign of it: Next.js serves src/app/.well-known. */
+const BUILT = new Set(
+  "node_modules .next .nuxt .svelte-kit .output .vercel .netlify .turbo .cache .parcel-cache .angular .astro .docusaurus .expo .wrangler .serverless .terraform .gradle .nx .yarn .pnpm-store .venv .tox .mypy_cache .pytest_cache .ruff_cache".split(" "),
+);
+
 /** A `.json` file is a parse-warning if it does not parse as JSON (auditor saw text it could not inspect). */
 function jsonParseWarning(name: string, content: string): string | null {
   if (!name.toLowerCase().endsWith(".json")) return null;
@@ -257,11 +265,11 @@ function jsonParseWarning(name: string, content: string): string | null {
 }
 
 /**
- * Read the target path's text (file → its content; dir → all readable files concatenated)
+ * Read the target path's text (file → its content; dir → all readable files, each with its path)
  * AND collect any `.json` files that failed to parse (so a malformed config is never silently
  * reported "clean" — the auditor must surface what it could not inspect).
  */
-function readTarget(path: string): { text: string; parseWarnings: string[] } {
+function readTarget(path: string): { files: TextFile[]; parseWarnings: string[] } {
   // Path confinement (KP-A4-adjacent / OP O9): audit a config/code path INSIDE the project
   // you are working in — never an arbitrary host file. Without this, `badge audit /etc/passwd`
   // (or `../../..` over the cockpit) reads outside the repo and emits a false `clean:true`
@@ -285,12 +293,11 @@ function readTarget(path: string): { text: string; parseWarnings: string[] } {
     const content = readFileSync(target, "utf8");
     const w = jsonParseWarning(path, content);
     if (w) parseWarnings.push(w);
-    return { text: content, parseWarnings };
+    return { files: [{ path, text: content }], parseWarnings };
   }
-  // Directory: concatenate readable files, at any depth: app/api/auth/[...all]/route.ts is four folders down.
-  const parts: string[] = [];
-  const walk = (dir: string, depth: number, inDotFolder: boolean): void => {
-    if (inDotFolder && depth > 3) return; // .next and other caches hold a lot of built text that nobody wrote by hand
+  // Directory: readable files, at any depth: app/api/auth/[...all]/route.ts is four folders down.
+  const files: TextFile[] = [];
+  const walk = (dir: string): void => {
     let entries;
     try {
       entries = readdirSync(dir, { withFileTypes: true });
@@ -299,14 +306,14 @@ function readTarget(path: string): { text: string; parseWarnings: string[] } {
       return;
     }
     for (const entry of entries) {
-      if (entry.name === "node_modules" || entry.name.startsWith(".git")) continue;
+      if (BUILT.has(entry.name) || entry.name.startsWith(".git")) continue;
       const p = join(dir, entry.name);
       if (entry.isDirectory()) {
-        walk(p, depth + 1, inDotFolder || entry.name.startsWith("."));
+        walk(p);
       } else if (entry.isFile()) {
         try {
           const content = readFileSync(p, "utf8");
-          parts.push(`# ${entry.name}\n` + content);
+          files.push({ path: relative(target, p), text: `# ${entry.name}\n${content}` });
           const w = jsonParseWarning(entry.name, content);
           if (w) parseWarnings.push(w);
         } catch {
@@ -315,16 +322,40 @@ function readTarget(path: string): { text: string; parseWarnings: string[] } {
       }
     }
   };
-  walk(target, 0, false);
-  return { text: parts.join("\n\n"), parseWarnings };
+  walk(target);
+  return { files, parseWarnings };
 }
 
+interface TextFile {
+  path: string;
+  text: string;
+}
+
+/** These describe a setting and never are one: "TODO: set accountLinking: false" in a README turns nothing off. */
+const PROSE = /\.(?:mdx?|markdown|txt|rst|adoc)$|(?:^|[/\\])(?:licen[cs]e|notice|changelog|package\.json|[^/\\]*[.-]lock(?:\.\w+|b)?)$/i;
+const HASH_COMMENTS = /(?:^|[/\\])(?:\.env[^/\\]*|dockerfile|makefile)$|\.(?:ya?ml|toml|ini|cfg|conf|properties|env|sh|bash|zsh|py|rb|tf)$/i;
+
 /** The text without its comments. Strings stay as they are, and so does the // of an address. */
-function withoutComments(text: string): string {
-  return text.replace(
-    /("(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`)|(?<![:\w])\/\/.*|\/\*[\s\S]*?\*\/|(?<!\S)#\s.*/g,
-    "$1",
-  );
+function withoutComments({ path, text }: TextFile): string {
+  if (HASH_COMMENTS.test(path)) return text.replace(/("(?:\\.|[^"\\\n])*"|'[^'\n]*')|(?<!\S)#.*/g, "$1");
+  return text
+    .replace(/<!--[\s\S]*?-->/g, "")
+    .replace(
+      /("(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`)|(?<!:)\/\/.*|\/\*[\s\S]*?\*\/|(?<!\S)#\s.*/g,
+      "$1",
+    );
+}
+
+/** The code of each app, without comments and prose. A folder with its own package.json is an app: a safe one next door turns nothing off here. */
+function codeOfEachApp(files: TextFile[]): TextFile[][] {
+  const roots = files.filter((f) => /(?:^|[/\\])package\.json$/.test(f.path)).map((f) => f.path.slice(0, -"package.json".length));
+  const apps = new Map<string, TextFile[]>();
+  for (const file of files) {
+    if (PROSE.test(file.path)) continue;
+    const root = roots.filter((r) => file.path.startsWith(r)).sort((a, b) => b.length - a.length)[0] ?? "";
+    apps.set(root, [...(apps.get(root) ?? []), { path: file.path, text: withoutComments(file) }]);
+  }
+  return [...apps.values()];
 }
 
 /**
@@ -333,23 +364,28 @@ function withoutComments(text: string): string {
  */
 export function audit(opts: { path: string; kind?: AuditKind }): HandlerResult {
   if (!opts.path.trim()) throw new BadgeError("empty path: pass the file or folder to audit");
-  const { text: raw, parseWarnings } = readTarget(opts.path);
+  const { files, parseWarnings } = readTarget(opts.path);
   // TypeScript code spells the OAuth names in camelCase; the detectors match the snake_case names.
   // A setting counts only when a literal follows it, and assigning a token is not a token in a URL.
-  const text = raw
-    .toLowerCase()
-    .replace(/codechallengemethod(?=["']?\s*[:=]\s*["'])/g, "code_challenge_method")
-    .replace(/redirecturi(?=s?["']?\s*[:=]\s*["'[])/g, "redirect_uri")
-    .replace(/(access|refresh)token(?!\s*=)/g, "$1_token");
+  const joined = (parts: TextFile[]): string =>
+    parts.map((f) => f.text).join("\n\n")
+      .toLowerCase()
+      .replace(/codechallengemethod(?=["']?\s*[:=]\s*["'])/g, "code_challenge_method")
+      .replace(/redirecturi(?=s?["']?\s*[:=]\s*["'[])/g, "redirect_uri")
+      .replace(/(access|refresh)token(?!\s*=)/g, "$1_token");
 
   const detectors = [...DETECTORS, ...(opts.kind ? KIND_DETECTORS[opts.kind] : [])];
   const findings: Finding[] = [];
-  // A setting that is commented out turns nothing off, so each problem is also looked for without the comments.
-  const code = withoutComments(text);
+  // What is commented out, or only written about, turns nothing off. So each problem is also looked for in the code alone.
+  const sets = [files, ...codeOfEachApp(files)];
+  const texts = sets.map(joined);
   for (const d of detectors) {
-    if (d.test(text, raw) || d.test(code, raw)) {
-      findings.push(d.finding);
-    }
+    const near = d.near;
+    const found = sets.some((parts, i) => {
+      const text = near ? joined(parts.filter((f) => near.test(f.text))) : texts[i]!;
+      return d.test(text, text);
+    });
+    if (found) findings.push(d.finding);
   }
 
   const result: AuditResult = {
