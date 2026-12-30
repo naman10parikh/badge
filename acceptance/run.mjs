@@ -22,7 +22,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, existsSync, mkdirSync, copyFileSync, writeFileSync, appendFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -95,8 +95,10 @@ for (const bin of ["npx", "pnpm"]) {
 function onePass(idx) {
   // create-next-app uses the folder name as the npm name, which must be lower case. mkdtemp's
   // random suffix is mixed case, so the app gets its own folder inside the temporary one.
-  const tmpRoot = FIXED_TARGET ?? mkdtempSync(join(tmpdir(), "badge-accept-"));
-  const target = FIXED_TARGET ?? join(tmpRoot, "app");
+  // The same inside --target: create-next-app also refuses a folder that an earlier pass has filled.
+  if (FIXED_TARGET) mkdirSync(FIXED_TARGET, { recursive: true });
+  const tmpRoot = mkdtempSync(resolve(FIXED_TARGET ?? tmpdir(), "badge-accept-"));
+  const target = join(tmpRoot, "app");
   const sh = (cmd, cmdArgs, cwd) => execFileSync(cmd, cmdArgs, { cwd: cwd ?? REPO_ROOT, stdio: "inherit", env: process.env });
   try {
     // 1. ephemeral Next.js target.
