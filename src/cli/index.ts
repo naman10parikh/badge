@@ -1,7 +1,7 @@
 // src/cli/index.ts — the `badge` CLI entry. Commander wiring for the 8-command tree
 // (PLAN §4). Every command flows through dispatch() (src/cli/dispatch.ts) so the
 // observability seam fires once per invocation for ALL commands. Global --json on every
-// command (EM JTBD-9 / OP O34). TS strict, Node 20+. Run via bin/badge (tsx loader).
+// command (EM JTBD-9 / OP O34). TS strict, Node 22.19+. Run via bin/badge (tsx loader).
 
 import { Command } from "commander";
 import { dispatch } from "./dispatch.js";

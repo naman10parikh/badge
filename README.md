@@ -99,7 +99,7 @@ npx -y -p github:naman10parikh/badge badge --help
 npx -y -p github:naman10parikh/badge badge classify "an agent needs to call my MCP server" --json
 ```
 
-From a clone (Node 20 or later):
+From a clone (Node 22.19 or later):
 
 ```bash
 pnpm install
