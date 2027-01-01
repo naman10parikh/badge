@@ -54,7 +54,7 @@ Six files in `brain/`, cite-key in brackets: **EXPERTISE-MAP** [EM] (the JTBD de
 **BATTLE-TESTED-SCENARIOS** [BTS] (16 dated incidents → the golden tasks) · **KNOWN-PITFALLS** [KP]
 (version-pinned CVEs + detect/avoid) · **OPINIONS** [OP] (35 taste stances) · **GAPS-AND-DISPUTES** [GD]
 (what's genuinely contested — flag, don't bluff) · **TOOL-MATRIX** [TM] (default vs alts + watchlist). Query
-them via `bash scripts/memory-search.sh "<query>"` (matching-line count × source × recency weight, over `brain/**.md`). Never answer auth from memory
+them via `bash scripts/memory-search.sh "<query>"` (matching-line count × source × recency weight; it reads `brain/` without `brain/research/`, then `memory/`, `vault/` and the rules). Never answer auth from memory
 when the brain has the receipt.
 
 ## Operating model
