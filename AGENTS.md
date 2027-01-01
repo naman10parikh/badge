@@ -27,7 +27,7 @@ To change badge itself, run `pnpm install`, `pnpm build`, `pnpm test`, then `pnp
 ## Tool list — CLI (`badge`)
 
 Every command emits structured output under `--json` (never parse a human TTY — OP O34). Exits 0 on success,
-non-zero on error.
+non-zero on error. `mcp-check` exits 0 even when it cannot reach the server or finds gaps, so check `reachable` and `gaps`.
 
 Run it without cloning: `npx -y -p github:naman10parikh/badge badge <command>`. Inside a clone: `node bin/badge
 <command>` (it runs the TypeScript source through tsx when `dist/` is not built).
@@ -92,7 +92,7 @@ is two revisions behind — KP-E1/E2).
 
 ## What NOT to do (calling badge wrong)
 
-- **Don't ask badge for Stripe / billing.** That's penny. badge will refuse and redirect.
+- **Don't ask badge for Stripe / billing.** That's penny. No command refuses it: `classify` answers a billing question with login providers.
 - **Don't infer auth-library safety from stars / funding / popularity** (OP O9). Better Auth — 300K+ weekly
   downloads, YC, $5M — shipped an unauth API-key CVE *and* a coordinated 2026-05-31 OAuth/SSO/MCP/SCIM advisory
   batch. `badge audit` only matches text against the checklist and runs nothing, so test the running build yourself.
