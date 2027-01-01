@@ -36,7 +36,7 @@ Run it without cloning: `npx -y -p github:naman10parikh/badge badge <command>`. 
 | --- | --- | --- |
 | `badge init --provider <clerk\|betterauth\|workos\|stytch> [--target <dir>] [--json]` | Scaffold auth into a target app to a working sign-in→protected-route flow (THE acceptance test). Only `clerk` writes files. The other three exit 0 with `scaffolded: false`, so check that field. | EM JTBD-1 |
 | `badge classify "<task>" [--json]` | Place the plane (1/2) + classify **P1/P2/P3/P4**, return the default tool + why. **badge's core verb.** | EM JTBD-4 |
-| `badge advise --use-case <consumer\|b2b\|enterprise\|self-host> [--mau <n>] [--enterprise] [--json]` | A **decision** with $ breakpoints + the boring-enterprise-details checklist — not a feature table. | OP O5 |
+| `badge advise --use-case <consumer\|b2b\|enterprise\|self-host> [--mau <n>] [--enterprise] [--json]` | A **decision** with $ breakpoints — not a feature table. `--enterprise` always adds the boring-enterprise-details checklist. | OP O5 |
 | `badge audit <path> [--mcp\|--scim\|--agent\|--saml] [--json]` | Run the pitfall checklist (PKCE method, RFC-8707 audience bind, account-linking gate, redirect exactness, `alg=none`, token in a URL or log). Flags severity + the fix. | KP A–J |
 | `badge saml-triage "<symptom>" [--json]` | Run the 7-step triage runbook (timestamps→cert→ACS→Issuer→Audience→sig-alg→Destination). | EM JTBD-7 |
 | `badge migrate --from <provider> --to <provider> [--json]` | Emit the dual-validation-window plan + the four casualties (sessions, SSO, social links, custom claims). | EM JTBD-8 |
@@ -50,7 +50,7 @@ Start it with `npx -y -p github:naman10parikh/badge badge-mcp` (the `badge-mcp` 
 root `.mcp.json` wires exactly that command; `.mcp.dev.json` runs the local build (`node dist/mcp/server.js`).
 `tools/list` returns:
 
-- `badge_classify({ task }) → { plane, problem: "P1|P2|P3|P4", default_tool, alternatives, rationale, cites }`
+- `badge_classify({ task }) → { plane, problem: "P1|P2|P3|P4" | null, default_tool, alternatives, rationale, cites }`
 - `badge_advise({ useCase, mau?, enterprise? }) → { recommendation, breakpoints, checklist, reliability_note }`
 - `badge_audit({ path, kind?: "mcp|scim|agent|saml" }) → { clean, findings:[{ severity, rule, cve?, detected, fix }], parseWarnings? }`. `path` must be inside the folder the server was started in. `parseWarnings` lists JSON files that did not parse, and files and folders that could not be read; the audit is then incomplete.
 - `badge_saml_triage({ symptom }) → { steps, most_likely_cause, fix }`
@@ -86,7 +86,7 @@ is two revisions behind — KP-E1/E2).
   your own users table" (OP O2); acorn designs it.
 - ❌ **Deploy / CI of the app** → **rocket**. ❌ **Backend API business logic** → **turbo**.
 - ❌ **Earning loops / agent P&L** → **helios**. badge issues the identity; helios spends the money.
-- ❌ **Generic secrets vault** (Doppler/Vault rotation) → C2 / future **hush**. badge consumes secrets via `.env`.
+- ❌ **Generic secrets vault** (Doppler/Vault rotation) → C2 / future **hush**. badge reads secrets from the environment, not `.env`.
 - ❌ **Non-TS/JS framework-native auth depth** (Laravel/Rails/Django ship auth in the box — OP O6). badge *says so*
   but has no implementation depth there.
 
@@ -95,7 +95,7 @@ is two revisions behind — KP-E1/E2).
 - **Don't ask badge for Stripe / billing.** That's penny. badge will refuse and redirect.
 - **Don't infer auth-library safety from stars / funding / popularity** (OP O9). Better Auth — 300K+ weekly
   downloads, YC, $5M — shipped an unauth API-key CVE *and* a coordinated 2026-05-31 OAuth/SSO/MCP/SCIM advisory
-  batch. badge verifies *behavior* against the checklist + the running build, never the README.
+  batch. `badge audit` only matches text against the checklist and runs nothing, so test the running build yourself.
 - **Don't compute an agent's authority as the union** of agent+user perms. badge enforces the intersection.
 - **Don't expect a hosted endpoint.** For C1 badge's MCP server is **stdio-local** and the CLI is a local bin
   (`node bin/badge …`); discovery against external MCP servers is plain HTTP `fetch` (no browser needed).
